@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.28.1';
+const APP_VERSION = '1.29.0';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -2179,6 +2179,43 @@ function buildPresetBar() {
     list.length ? h('button', { type: 'button', class: `tool wide${presetEdit ? ' active' : ''}`, onclick: () => { presetEdit = !presetEdit; updateToolUI(); } }, h('span', {}, presetEdit ? 'Fertig' : 'Entfernen')) : null,
     h('span', { class: 'pr-hint' }, presetEdit ? 'Vorlage oben antippen, um sie zu entfernen' : 'Stift, Farbe und Stärke einstellen oder ein Musikzeichen wählen, dann speichern'));
 }
+const TEXT_FONTS = [
+  ['kursiv', 'Kursiv fett', (px) => `italic 700 ${px}px Georgia, "Times New Roman", serif`],
+  ['serif', 'Serifenschrift', (px) => `400 ${px}px Georgia, "Times New Roman", serif`],
+  ['serif-b', 'Serifen fett', (px) => `700 ${px}px Georgia, "Times New Roman", serif`],
+  ['sans', 'Ohne Serifen', (px) => `500 ${px}px -apple-system, system-ui, "Helvetica Neue", sans-serif`],
+  ['sans-b', 'Ohne Serifen fett', (px) => `700 ${px}px -apple-system, system-ui, "Helvetica Neue", sans-serif`],
+  ['hand', 'Handschrift', (px) => `400 ${px}px "Marker Felt", "Chalkboard SE", "Comic Sans MS", cursive`],
+  ['type', 'Schreibmaschine', (px) => `400 ${px}px "American Typewriter", "Courier New", monospace`],
+];
+const TEXT_SIZES = [[0.016, 'Sehr klein'], [0.022, 'Klein'], [0.03, 'Mittel'], [0.04, 'Groß'], [0.055, 'Sehr groß'], [0.075, 'Riesig']];
+function textFontCss(f, px) { return (TEXT_FONTS.find(([k]) => k === f) || TEXT_FONTS[0])[2](px); }
+function textStyle() { return { f: settings.textFont || 'kursiv', s: settings.textSize || 0.03 }; }
+// Schrift/Größe gelten für neue Texte und für einen gerade ausgewählten Text
+function initTextStyle() {
+  const fs = $('#a-text-font'), ss = $('#a-text-size');
+  fs.replaceChildren(...TEXT_FONTS.map(([k, name]) => h('option', { value: k }, name)));
+  ss.replaceChildren(...TEXT_SIZES.map(([v, name]) => h('option', { value: String(v) }, name)));
+  const st = textStyle();
+  fs.value = st.f; ss.value = String(TEXT_SIZES.reduce((a, b) => (Math.abs(b[0] - st.s) < Math.abs(a[0] - st.s) ? b : a))[0]);
+  const change = () => {
+    settings.textFont = fs.value; settings.textSize = +ss.value; saveSettings();
+    const sel = R.sel;
+    if (sel && sel.item.t === 'text') {
+      const before = snapshot(sel.n);
+      sel.item.f = fs.value; sel.item.s = +ss.value;
+      R.undo.push({ n: sel.n, strokes: before }); saveAnnos(sel.n);
+      const v = viewOfPage(sel.n); if (v) paintAnnos(v);
+    }
+  };
+  fs.addEventListener('change', change); ss.addEventListener('change', change);
+}
+function syncTextStyle(item) {
+  const fs = $('#a-text-font'), ss = $('#a-text-size');
+  if (!fs || !item || item.t !== 'text') return;
+  fs.value = item.f || 'kursiv';
+  ss.value = String(TEXT_SIZES.reduce((a, b) => (Math.abs(b[0] - item.s) < Math.abs(a[0] - item.s) ? b : a))[0]);
+}
 // Freier Text: Feld unten, Text kommt mitten auf die sichtbare Seite und ist danach ausgewählt (verschiebbar)
 function placeTextBar() {
   const tb = $('#text-bar'), vv = window.visualViewport;
@@ -2210,7 +2247,7 @@ function initTextBar() {
     const cx = (Math.max(r.left, 0) + Math.min(r.right, innerWidth)) / 2, cy = (Math.max(r.top, 0) + Math.min(r.bottom, innerHeight)) / 2;
     const x = Math.min(0.85, Math.max(0.02, (cx - r.left) / r.width - 0.08)), y = Math.min(0.95, Math.max(0.05, (cy - r.top) / r.height));
     const before = snapshot(view.n);
-    addItem(view, { t: 'text', txt, x, y, s: 0.03, c: '#111' }, before);
+    addItem(view, { t: 'text', txt, x, y, ...textStyle(), c: '#111' }, before);
     inp.value = ''; inp.blur();
     toast('Text zum Verschieben mit dem Finger ziehen');
   });
@@ -2460,7 +2497,7 @@ function drawGlyph(ctx, s, W, H) {
   const px = s.s * W;
   ctx.save();
   ctx.fillStyle = s.c || '#111';
-  ctx.font = s.t === 'stamp' ? `${px}px ${STAMP_FONT}` : `italic 700 ${px}px Georgia, "Times New Roman", serif`;
+  ctx.font = s.t === 'stamp' ? `${px}px ${STAMP_FONT}` : textFontCss(s.f, px);
   ctx.textBaseline = 'alphabetic';
   const text = s.t === 'stamp' ? s.g : s.txt;
   const m = ctx.measureText(text);
@@ -2713,6 +2750,7 @@ function selectItem(sel) {
   if (old) { const v = viewOfPage(old.n); if (v) paintAnnos(v); }
   if (sel) { const v = viewOfPage(sel.n); if (v) paintAnnos(v); }
   $('#a-delete').hidden = !sel;
+  if (sel?.item?.t === 'text') syncTextStyle(sel.item);
 }
 function deleteSelected() {
   if (!R.sel) return;
@@ -2824,7 +2862,7 @@ async function onDrawDown(e) {
     const txt = R.presetText || inp.value.trim();
     if (!txt) { inp.focus(); return; }
     if (!R.presetText) { inp.value = ''; inp.blur(); }
-    const item = { t: 'text', txt, x, y, s: 0.03, c: '#111' };
+    const item = { t: 'text', txt, x, y, ...textStyle(), c: '#111' };
     addItem(view, item, before);
     return;
   }
@@ -4147,6 +4185,7 @@ function bindUI() {
     ci.addEventListener('change', apply);
   }
   initTextBar();
+  initTextStyle();
   $('#a-presets').addEventListener('click', () => { settings.showPresets = !settings.showPresets; presetEdit = false; saveSettings(); updateToolUI(); });
   if (settings.showPresets && !settings.presetsV2) { settings.showPresets = false; } settings.presetsV2 = true;
   initRuler();
