@@ -755,3 +755,42 @@ body.scanning { overflow: hidden; }
 #reader.night #r-clock { color: rgba(255,255,255,.7); background: rgba(0,0,0,.5); }
 #reader:has(#anno-bar:not([hidden])) #r-clock { display: none; }
 #reader:not(.chrome-hidden) #r-clock { top: calc(62px + var(--sat)); }
+/* eigene Farbe */
+#color-bar .sep { flex: none; width: 1px; height: 22px; background: rgba(255,255,255,.18); margin: 0 4px; }
+#color-bar .picker { position: relative; display: grid; place-items: center; cursor: pointer; }
+#color-bar .picker input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+#color-bar .dot.rainbow { background: conic-gradient(#ff3b30, #ffcc00, #34c759, #00c7be, #007aff, #af52de, #ff2d55, #ff3b30); }
+/* Lineal */
+#ruler { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 1; transform-origin: 0 0; pointer-events: none; }
+#ruler[hidden] { display: none; }
+#ruler .ruler-body { position: absolute; top: -36px; height: 72px; pointer-events: auto; touch-action: none; cursor: move;
+  border: 1px solid rgba(0,0,0,.35); border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.18);
+  background:
+    repeating-linear-gradient(90deg, rgba(0,0,0,.65) 0 1px, transparent 1px 50px) top left / 100% 20px no-repeat,
+    repeating-linear-gradient(90deg, rgba(0,0,0,.4) 0 1px, transparent 1px 10px) top left / 100% 10px no-repeat,
+    repeating-linear-gradient(90deg, rgba(0,0,0,.65) 0 1px, transparent 1px 50px) bottom left / 100% 20px no-repeat,
+    repeating-linear-gradient(90deg, rgba(0,0,0,.4) 0 1px, transparent 1px 10px) bottom left / 100% 10px no-repeat,
+    rgba(225,228,234,.45);
+}
+#ruler .ruler-ang { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font: 600 15px/1 system-ui, sans-serif; color: #222; background: rgba(255,255,255,.8); padding: 4px 8px; border-radius: 10px; pointer-events: none; }
+#ruler .ruler-rot { position: absolute; top: -22px; width: 44px; height: 44px; border-radius: 50%; pointer-events: auto; touch-action: none; cursor: grab;
+  background: rgba(255,255,255,.9) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23333' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M20 11a8 8 0 1 0-2.3 5.7'/%3E%3Cpath d='M20 4v7h-7'/%3E%3C/svg%3E") center / 22px no-repeat;
+  border: 1px solid rgba(0,0,0,.3); box-shadow: 0 2px 6px rgba(0,0,0,.2); }
+/* Vorlagen */
+#preset-bar { flex-basis: 100%; display: flex; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: none; padding: 2px 0; border-top: 1px solid rgba(255,255,255,.12); }
+#preset-bar[hidden] { display: none; }
+#preset-bar::-webkit-scrollbar { display: none; }
+#preset-bar .stamp-label { flex: none; font-size: 11px; color: #9a9ca6; text-transform: uppercase; letter-spacing: .04em; margin: 0 2px 0 4px; }
+#preset-bar .sep { flex: none; width: 1px; height: 22px; background: rgba(255,255,255,.18); margin: 0 4px; }
+#preset-bar .preset { flex: none; position: relative; width: auto; min-width: 44px; padding: 0 8px; gap: 5px; display: inline-flex; align-items: center; justify-content: center; }
+#preset-bar .preset .dot { width: 16px; height: 16px; }
+#preset-bar .preset .dot.hl { width: 18px; height: 11px; border-radius: 4px; }
+#preset-bar .pr-text { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 14px/1 system-ui, sans-serif; }
+#preset-bar .pr-glyph { font-family: Bravura; font-size: 24px; line-height: 1; }
+#preset-bar .pr-glyph.hp { font: 300 22px/1 system-ui, sans-serif; transform: scaleX(1.5); }
+#preset-bar .pr-k { font: 600 10px/1 system-ui, sans-serif; color: #9a9ca6; }
+#preset-bar .pr-hint { flex: none; font-size: 13px; color: #9a9ca6; padding: 0 6px; }
+#preset-bar .pr-del { position: absolute; top: -2px; right: -2px; width: 16px; height: 16px; border-radius: 50%; background: #d2312d; color: #fff; display: grid; place-items: center; }
+#preset-bar .pr-del .ic, #preset-bar .pr-del svg { width: 10px; height: 10px; }
+#preset-bar .preset.editing { animation: pr-wiggle .3s ease-in-out infinite alternate; }
+@keyframes pr-wiggle { from { transform: rotate(-2deg); } to { transform: rotate(2deg); } }

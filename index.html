@@ -94,6 +94,7 @@
     <div id="stage"><div id="pages"></div></div>
     <div id="edge-flash" aria-hidden="true"></div>
     <div id="r-clock" aria-hidden="true" hidden></div>
+    <div id="ruler" hidden><div class="ruler-body"><span class="ruler-ang">0°</span></div><div class="ruler-rot" title="Drehen"></div></div>
 
     <div id="reader-top" class="rbar">
       <button class="btn icon" id="r-back" aria-label="Zurück zur Bibliothek"><span class="ic" data-icon="back"></span></button>
@@ -114,6 +115,8 @@
 
     <div id="anno-bar" class="rbar" hidden>
       <div class="tools">
+        <button class="tool" id="a-presets" aria-label="Vorlagen" title="Vorlagen (gespeicherte Stifte, Texte und Zeichen)"><span class="ic" data-icon="star"></span></button>
+        <span class="sep"></span>
         <button class="tool" data-tool="pen" data-color="#1a1a1a" aria-label="Stift schwarz"><span class="dot" style="background:#1a1a1a"></span></button>
         <button class="tool" data-tool="pen" data-color="#d2312d" aria-label="Stift rot"><span class="dot" style="background:#d2312d"></span></button>
         <button class="tool" data-tool="pen" data-color="#1f62d0" aria-label="Stift blau"><span class="dot" style="background:#1f62d0"></span></button>
@@ -124,7 +127,8 @@
         <button class="tool" data-tool="stamp" aria-label="Musikzeichen" title="Musikzeichen"><span class="tool-glyph">&#xE1D5;</span></button>
         <button class="tool" data-tool="text" aria-label="Text" title="Text"><span class="tool-t">T</span></button>
         <button class="tool" data-tool="link" aria-label="Sprungmarke" title="Sprungmarke (D.C., Coda, Wiederholung)"><span class="ic" data-icon="jump"></span></button>
-        <button class="tool" id="a-retouch" aria-label="Lineal und Retusche" title="Lineal und Retusche"><span class="ic" data-icon="ruler"></span></button>
+        <button class="tool" id="a-ruler" aria-label="Lineal anlegen" title="Lineal anlegen"><span class="ic" data-icon="ruler"></span></button>
+        <button class="tool" id="a-retouch" aria-label="Linien und Retusche" title="Linien und Retusche"><span class="ic" data-icon="line"></span></button>
         <button class="tool" data-tool="select" aria-label="Auswählen und verschieben" title="Auswählen und verschieben"><span class="ic" data-icon="pointer"></span></button>
         <button class="tool danger" id="a-delete" aria-label="Auswahl löschen" title="Auswahl löschen" hidden><span class="ic" data-icon="x"></span></button>
         <span class="sep"></span>
@@ -136,10 +140,11 @@
         <button class="tool" id="a-clear" aria-label="Seite leeren"><span class="ic" data-icon="trash"></span></button>
       </div>
       <button class="btn small primary" id="a-done">Fertig</button>
+      <div id="preset-bar" hidden></div>
       <div id="color-bar" hidden></div>
       <div id="stamp-bar" hidden></div>
       <div id="retouch-bar" hidden>
-        <span class="stamp-label">Lineal</span>
+        <span class="stamp-label">Linien</span>
         <button class="tool wide" data-rt="line" title="Gerade Linie (rastet waagerecht/senkrecht ein)"><span class="ic" data-icon="line"></span><span>Linie</span></button>
         <button class="tool wide" data-rt="staff" title="5 Notenlinien aufziehen"><span class="ic" data-icon="staff"></span><span>Notensystem</span></button>
         <span class="sep"></span>

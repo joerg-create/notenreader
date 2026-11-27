@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.26.0';
+const APP_VERSION = '1.27.0';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -40,6 +40,7 @@ const ICONS = {
   crop: '<path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/>',
   chev: '<path d="M9 18l6-6-6-6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  star: '<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>',
   x: '<path d="M18 6L6 18M6 6l12 12"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
   sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
@@ -2071,14 +2072,196 @@ function buildColorBar() {
   const bar = $('#color-bar');
   const hl = R.tool === 'hl';
   const cur = hl ? R.hlColor : R.color;
+  const key = hl ? 'customHl' : 'customPen';
+  const base = hl ? HL_COLORS : PEN_COLORS;
+  const own = (settings[key] || []).filter((c) => !base.some(([x]) => x === c));
+  const setColor = (c) => {
+    if (hl) { R.hlColor = c; settings.hlColor = c; } else { R.color = c; settings.penColor = c; }
+    saveSettings(); updateToolUI();
+  };
+  const picker = h('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(cur) ? cur : '#1a1a1a', 'aria-label': 'Eigene Farbe wählen' });
+  picker.addEventListener('change', () => {
+    const c = picker.value.toLowerCase();
+    if (!base.some(([x]) => x === c)) settings[key] = [c, ...(settings[key] || []).filter((x) => x !== c)].slice(0, 5);
+    setColor(c);
+  });
+  const ownSw = own.map((c) => h('button', {
+    type: 'button', class: `tool swatch own${c === cur ? ' active' : ''}`, 'aria-label': `Eigene Farbe ${c}`, title: 'Eigene Farbe (gedrückt halten zum Entfernen)',
+    onclick: () => setColor(c),
+    oncontextmenu: (e) => { e.preventDefault(); settings[key] = (settings[key] || []).filter((x) => x !== c); saveSettings(); buildColorBar(); },
+  }, h('span', { class: `dot${hl ? ' hl' : ''}`, style: `background:${c}` })));
   bar.replaceChildren(h('span', { class: 'stamp-label' }, hl ? 'Marker' : 'Stift'),
-    ...(hl ? HL_COLORS : PEN_COLORS).map(([c, name]) => h('button', {
+    ...base.map(([c, name]) => h('button', {
       type: 'button', class: `tool swatch${c === cur ? ' active' : ''}`, 'aria-label': `${hl ? 'Marker' : 'Stift'} ${name}`, title: name,
+      onclick: () => setColor(c),
+    }, h('span', { class: `dot${c === '#ffffff' ? ' white' : ''}${hl ? ' hl' : ''}`, style: `background:${c}` }))),
+    h('span', { class: 'sep' }), ...ownSw,
+    h('label', { class: 'tool swatch picker', title: 'Eigene Farbe wählen' }, h('span', { class: `dot rainbow${hl ? ' hl' : ''}` }), picker));
+}
+
+
+// Vorlagen: gespeicherte Stifte (Werkzeug, Farbe, Stärke), Texte und Musikzeichen
+let presetEdit = false;
+function presetActive(p) {
+  if (p.k === 'text') return R.tool === 'text' && R.presetText === p.txt;
+  if (p.k === 'stamp') return R.tool === 'stamp' && R.stamp === p.g;
+  const col = p.k === 'hl' ? R.hlColor : R.color;
+  return R.tool === p.k && settings.penSize === p.s && (p.k === 'white' || col === p.c);
+}
+function applyPreset(p) {
+  R.presetText = null;
+  if (p.k === 'text') { R.tool = 'text'; R.presetText = p.txt; }
+  else if (p.k === 'stamp') { R.tool = 'stamp'; R.stamp = p.g; }
+  else {
+    R.tool = p.k; settings.penSize = p.s;
+    if (p.k === 'hl') { R.hlColor = p.c; settings.hlColor = p.c; } else if (p.k === 'pen') { R.color = p.c; settings.penColor = p.c; }
+    saveSettings();
+  }
+  selectItem(null); updateToolUI();
+}
+async function savePreset(kind) {
+  const list = settings.presets || (settings.presets = []);
+  let p = null;
+  if (kind === 'text') {
+    const txt = await askText();
+    if (!txt) return;
+    p = { k: 'text', txt };
+  } else if (R.tool === 'stamp' && R.stamp) p = { k: 'stamp', g: R.stamp };
+  else if (['pen', 'hl', 'white'].includes(R.tool)) p = { k: R.tool, c: R.tool === 'hl' ? R.hlColor : R.tool === 'white' ? '#ffffff' : R.color, s: settings.penSize };
+  else if (R.tool === 'text' && R.presetText) return;
+  else { toast('Erst einen Stift, Marker oder ein Musikzeichen wählen'); return; }
+  if (list.some((q) => JSON.stringify(q) === JSON.stringify(p))) { toast('Diese Vorlage gibt es schon'); return; }
+  list.push(p); saveSettings();
+  if (p.k === 'text') applyPreset(p); else updateToolUI();
+}
+function buildPresetBar() {
+  const bar = $('#preset-bar');
+  const list = settings.presets || [];
+  const items = list.map((p, i) => {
+    let inner;
+    if (p.k === 'text') inner = h('span', { class: 'pr-text' }, p.txt);
+    else if (p.k === 'stamp') inner = h('span', { class: `pr-glyph${p.g.startsWith('hairpin') ? ' hp' : ''}` }, p.g.startsWith('hairpin') ? (p.g.endsWith('<') ? '<' : '>') : p.g);
+    else inner = [h('span', { class: `dot${p.k === 'hl' ? ' hl' : ''}${p.c === '#ffffff' ? ' white' : ''}`, style: `background:${p.c}` }),
+      h('span', { class: `sz s${p.s}`, style: p.k === 'pen' ? '' : `background:${p.c}` }),
+      p.k !== 'pen' ? h('span', { class: 'pr-k' }, p.k === 'hl' ? 'M' : 'W') : null];
+    return h('button', {
+      type: 'button', class: `tool preset${presetActive(p) ? ' active' : ''}${presetEdit ? ' editing' : ''}`,
+      title: p.k === 'text' ? `Text „${p.txt}“` : p.k === 'stamp' ? 'Musikzeichen' : `${p.k === 'hl' ? 'Marker' : p.k === 'white' ? 'Weißer Pinsel' : 'Stift'}, Stärke ${p.s}`,
       onclick: () => {
-        if (hl) { R.hlColor = c; settings.hlColor = c; } else { R.color = c; settings.penColor = c; }
-        saveSettings(); updateToolUI();
+        if (presetEdit) { list.splice(i, 1); saveSettings(); buildPresetBar(); return; }
+        applyPreset(p);
       },
-    }, h('span', { class: `dot${c === '#ffffff' ? ' white' : ''}${hl ? ' hl' : ''}`, style: `background:${c}` }))));
+    }, inner, presetEdit ? h('span', { class: 'pr-del' }, icon('x')) : null);
+  });
+  bar.replaceChildren(h('span', { class: 'stamp-label' }, 'Vorlagen'),
+    ...(items.length ? items : [h('span', { class: 'pr-hint' }, 'Stift, Marker oder Musikzeichen wählen und hier speichern')]),
+    h('span', { class: 'sep' }),
+    h('button', { type: 'button', class: 'tool wide', title: 'Aktuellen Stift oder aktuelles Zeichen als Vorlage speichern', onclick: () => savePreset('tool') }, icon('plus'), h('span', {}, 'Stift/Zeichen')),
+    h('button', { type: 'button', class: 'tool wide', title: 'Text als Vorlage speichern', onclick: () => savePreset('text') }, icon('plus'), h('span', {}, 'Text')),
+    list.length ? h('button', { type: 'button', class: `tool wide${presetEdit ? ' active' : ''}`, onclick: () => { presetEdit = !presetEdit; buildPresetBar(); } }, h('span', {}, presetEdit ? 'Fertig' : 'Entfernen')) : null);
+}
+// Lineal zum Anlegen: liegt über den Noten, Stift/Marker/weißer Pinsel ziehen am Rand entlang gerade
+const RULER_H = 72;
+let rulerEdge = null;
+function rulerLen() { return Math.hypot(innerWidth, innerHeight) * 1.1; }
+function placeRuler() {
+  const el = $('#ruler'), r = R.ruler;
+  el.hidden = !(r && R.annotate);
+  if (el.hidden) return;
+  const L = rulerLen();
+  const body = el.querySelector('.ruler-body');
+  body.style.width = L + 'px'; body.style.left = -L / 2 + 'px';
+  el.querySelector('.ruler-rot').style.left = Math.min(L / 2, innerWidth * 0.32) - 22 + 'px';
+  el.style.transform = `translate(${r.cx}px, ${r.cy}px) rotate(${r.a}deg)`;
+  let deg = ((-r.a % 180) + 180) % 180; if (deg > 90) deg -= 180;
+  el.querySelector('.ruler-ang').textContent = `${Math.round(Math.abs(deg))}°`;
+}
+function toggleRuler(on = !R.ruler) {
+  if (on) {
+    R.ruler = R.rulerLast || { cx: innerWidth / 2, cy: innerHeight / 2, a: 0 };
+    if (!['pen', 'hl', 'white'].includes(R.tool)) R.tool = 'pen';
+  } else { R.rulerLast = R.ruler; R.ruler = null; }
+  selectItem(null); updateToolUI();
+}
+function snapAngle(a) {
+  for (let k = -360; k <= 360; k += 45) if (Math.abs(a - k) < 3) return k;
+  return a;
+}
+function initRuler() {
+  const el = $('#ruler'), body = el.querySelector('.ruler-body'), rot = el.querySelector('.ruler-rot');
+  const pts = new Map();
+  let g = null;
+  const start = () => {
+    const r = R.ruler, p = [...pts.values()];
+    g = { cx: r.cx, cy: r.cy, a: r.a, p0: p.map((q) => ({ ...q })) };
+    if (p.length >= 2) {
+      g.mid = [(p[0].x + p[1].x) / 2, (p[0].y + p[1].y) / 2];
+      g.ang = Math.atan2(p[1].y - p[0].y, p[1].x - p[0].x) * 180 / Math.PI;
+    }
+  };
+  body.addEventListener('pointerdown', (e) => {
+    if (!R.ruler) return;
+    e.preventDefault(); e.stopPropagation();
+    try { body.setPointerCapture(e.pointerId); } catch { /* egal */ }
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); start();
+  });
+  body.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId) || !g) return;
+    e.preventDefault();
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const p = [...pts.values()], r = R.ruler;
+    if (p.length >= 2 && g.mid) {
+      const mid = [(p[0].x + p[1].x) / 2, (p[0].y + p[1].y) / 2];
+      const ang = Math.atan2(p[1].y - p[0].y, p[1].x - p[0].x) * 180 / Math.PI;
+      r.cx = g.cx + mid[0] - g.mid[0]; r.cy = g.cy + mid[1] - g.mid[1];
+      r.a = snapAngle(g.a + ang - g.ang);
+    } else {
+      const q0 = g.p0[0], q = p[0];
+      r.cx = g.cx + q.x - q0.x; r.cy = g.cy + q.y - q0.y;
+    }
+    placeRuler();
+  });
+  const end = (e) => { pts.delete(e.pointerId); if (pts.size) start(); else g = null; };
+  body.addEventListener('pointerup', end); body.addEventListener('pointercancel', end);
+  // Griff am Ende: mit einem Finger drehen
+  let rg = null;
+  rot.addEventListener('pointerdown', (e) => {
+    if (!R.ruler) return;
+    e.preventDefault(); e.stopPropagation();
+    try { rot.setPointerCapture(e.pointerId); } catch { /* egal */ }
+    const r = R.ruler;
+    rg = { id: e.pointerId, a: r.a, ang: Math.atan2(e.clientY - r.cy, e.clientX - r.cx) * 180 / Math.PI };
+  });
+  rot.addEventListener('pointermove', (e) => {
+    if (!rg || e.pointerId !== rg.id) return;
+    e.preventDefault();
+    const r = R.ruler;
+    const ang = Math.atan2(e.clientY - r.cy, e.clientX - r.cx) * 180 / Math.PI;
+    r.a = snapAngle(rg.a + ang - rg.ang);
+    placeRuler();
+  });
+  const rend = () => { rg = null; };
+  rot.addEventListener('pointerup', rend); rot.addEventListener('pointercancel', rend);
+  addEventListener('resize', placeRuler);
+}
+// Liegt der Punkt knapp außerhalb einer Längskante? Dann Abstand dieser Kante zur Mitte (mit Vorzeichen)
+function rulerEdgeAt(e) {
+  const r = R.ruler;
+  if (!r || !['pen', 'hl', 'white'].includes(R.tool)) return null;
+  const a = r.a * Math.PI / 180, ux = Math.cos(a), uy = Math.sin(a);
+  const dx = e.clientX - r.cx, dy = e.clientY - r.cy;
+  const t = dx * ux + dy * uy, d = -dx * uy + dy * ux;
+  if (Math.abs(t) > rulerLen() / 2) return null;
+  const hh = RULER_H / 2;
+  if (Math.abs(d) < hh - 6 || Math.abs(d) > hh + 30) return null;
+  return Math.sign(d) * (hh + 2 + (settings.penSize || 2) * 1.5);
+}
+function rulerProject(e, edge) {
+  const r = R.ruler;
+  if (!r) return e;
+  const a = r.a * Math.PI / 180, ux = Math.cos(a), uy = Math.sin(a);
+  const t = (e.clientX - r.cx) * ux + (e.clientY - r.cy) * uy;
+  return { clientX: r.cx + t * ux - edge * uy, clientY: r.cy + t * uy + edge * ux };
 }
 // Fast waagerechte oder senkrechte Linien einrasten lassen
 function snapLine(it, view) {
@@ -2387,7 +2570,7 @@ function setAnnotate(on) {
   if (!on) selectItem(null);
   for (const w of $$('#pages .page')) if (w.view) paintAnnos(w.view);
   if (on) { showChrome(true, false); updateToolUI(); }
-  else { $('#stamp-bar').hidden = true; $('#retouch-bar').hidden = true; $('#color-bar').hidden = true; if (!$('#reader').hidden) showChrome(true); }
+  else { $('#stamp-bar').hidden = true; $('#retouch-bar').hidden = true; $('#color-bar').hidden = true; $('#preset-bar').hidden = true; placeRuler(); if (!$('#reader').hidden) showChrome(true); }
 }
 function updateToolUI() {
   for (const b of $$('#anno-bar .tool[data-tool]')) {
@@ -2404,6 +2587,11 @@ function updateToolUI() {
   const retouch = RETOUCH_TOOLS.includes(R.tool);
   $('#retouch-bar').hidden = !(R.annotate && retouch);
   $('#a-retouch').classList.toggle('active', retouch);
+  $('#a-ruler').classList.toggle('active', !!R.ruler);
+  $('#a-presets').classList.toggle('active', !!settings.showPresets);
+  $('#preset-bar').hidden = !(R.annotate && settings.showPresets);
+  if (!$('#preset-bar').hidden) buildPresetBar();
+  placeRuler();
   for (const b of $$('#retouch-bar .tool')) b.classList.toggle('active', b.dataset.rt === R.tool);
   for (const b of $$('#stamp-bar .stamp')) b.classList.toggle('active', b.dataset.g === R.stamp);
 }
@@ -2414,7 +2602,7 @@ function buildStampBar() {
     h('span', { class: 'stamp-label' }, label),
     ...items.map(([g, name]) => h('button', {
       class: `stamp${g.startsWith('hairpin') ? ' hp' : ''}`, 'data-g': g, title: name, 'aria-label': name,
-      onclick: () => { R.stamp = g; updateToolUI(); },
+      onclick: () => { R.stamp = g; R.presetText = null; updateToolUI(); },
     }, g === 'hairpin<' ? h('span', { class: 'hp-icon' }, '<') : g === 'hairpin>' ? h('span', { class: 'hp-icon' }, '>') : g)),
   ]).filter(Boolean));
 }
@@ -2483,7 +2671,8 @@ async function onDrawDown(e) {
   if (R.sawPen && e.pointerType === 'touch') return;
   e.preventDefault();
   const view = wrap.view;
-  const [x, y] = pagePoint(view, e);
+  rulerEdge = rulerEdgeAt(e);
+  const [x, y] = pagePoint(view, rulerEdge != null ? rulerProject(e, rulerEdge) : e);
   try { wrap.setPointerCapture(e.pointerId); } catch { /* egal */ }
   ensureAnnoCanvas(view);
   const W = view.anno.width, H = view.anno.height, dpr = view.dpr;
@@ -2567,7 +2756,7 @@ async function onDrawDown(e) {
   }
   if (R.tool === 'text') {
     drawing = null;
-    const txt = await askText();
+    const txt = R.presetText || await askText();
     if (!txt) return;
     const item = { t: 'text', txt, x, y, s: 0.03, c: '#111' };
     addItem(view, item, before);
@@ -2676,7 +2865,7 @@ function onDrawMove(e) {
   }
   const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
   for (const ev of (events.length ? events : [e])) {
-    const [px, py] = pagePoint(view, ev);
+    const [px, py] = pagePoint(view, rulerEdge != null && d.stroke ? rulerProject(ev, rulerEdge) : ev);
     if (d.erase) { if (eraseAt(view, px, py)) d.changed = true; continue; }
     const p = d.stroke.p;
     const lx = p[p.length - 2], ly = p[p.length - 1];
@@ -3876,6 +4065,9 @@ function bindUI() {
   $('#a-undo').addEventListener('click', undoAnno);
   $('#a-clear').addEventListener('click', clearPageAnnos);
   $('#a-delete').addEventListener('click', deleteSelected);
+  $('#a-ruler').addEventListener('click', () => toggleRuler());
+  $('#a-presets').addEventListener('click', () => { settings.showPresets = !settings.showPresets; presetEdit = false; saveSettings(); updateToolUI(); });
+  initRuler();
   $('#a-retouch').addEventListener('click', () => {
     if (!RETOUCH_TOOLS.includes(R.tool)) R.tool = settings.retouchTool || 'line';
     selectItem(null); updateToolUI();
@@ -3884,7 +4076,7 @@ function bindUI() {
   buildStampBar();
   document.fonts?.load(`40px ${STAMP_FONT}`).then(() => { for (const w of $$('#pages .page')) if (w.view) paintAnnos(w.view); }).catch(() => {});
   for (const b of $$('#anno-bar .tool[data-tool]')) {
-    b.addEventListener('click', () => { R.tool = b.dataset.tool; if (b.dataset.color && R.tool === 'pen') { R.color = b.dataset.color; settings.penColor = R.color; saveSettings(); } if (!['select', 'stamp', 'text', 'rect', 'link'].includes(R.tool)) selectItem(null); updateToolUI(); });
+    b.addEventListener('click', () => { R.tool = b.dataset.tool; R.presetText = null; if (b.dataset.color && R.tool === 'pen') { R.color = b.dataset.color; settings.penColor = R.color; saveSettings(); } if (!['select', 'stamp', 'text', 'rect', 'link'].includes(R.tool)) selectItem(null); updateToolUI(); });
   }
   for (const b of $$('#anno-bar .tool[data-size]')) {
     b.addEventListener('click', () => { settings.penSize = +b.dataset.size; saveSettings(); updateToolUI(); });
