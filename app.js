@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.28.0';
+const APP_VERSION = '1.28.1';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -2639,7 +2639,9 @@ function updateToolUI() {
   const penB = $('#anno-bar .tool[data-tool="pen"]');
   if (penB) penB.style.color = isDark(R.color) ? '' : R.color;
   if (R.annotate) renderPresetsInline();
-  const showColors = R.annotate && (R.tool === 'pen' || R.tool === 'hl');
+  const showColors = false; // Farbwahl jetzt über die Palette in der Werkzeugzeile
+  const curDot = $('#a-color .cur');
+  if (curDot) curDot.style.background = R.tool === 'hl' ? R.hlColor : R.color;
   $('#color-bar').hidden = !showColors;
   if (showColors) buildColorBar();
   for (const b of $$('#anno-bar .tool[data-size]')) b.classList.toggle('active', +b.dataset.size === settings.penSize);
@@ -4130,6 +4132,20 @@ function bindUI() {
   $('#a-clear').addEventListener('click', clearPageAnnos);
   $('#a-delete').addEventListener('click', deleteSelected);
   $('#a-ruler').addEventListener('click', () => toggleRuler());
+  {
+    const ci = $('#a-color-in');
+    const sync = () => { const c = R.tool === 'hl' ? R.hlColor : R.color; if (/^#[0-9a-f]{6}$/i.test(c)) ci.value = c; };
+    $('#a-color').addEventListener('pointerdown', sync);
+    ci.addEventListener('focus', sync);
+    const apply = () => {
+      const c = ci.value.toLowerCase();
+      if (R.tool === 'hl') { R.hlColor = c; settings.hlColor = c; }
+      else { if (R.tool !== 'pen') R.tool = 'pen'; R.color = c; settings.penColor = c; }
+      saveSettings(); selectItem(null); updateToolUI();
+    };
+    ci.addEventListener('input', apply);
+    ci.addEventListener('change', apply);
+  }
   initTextBar();
   $('#a-presets').addEventListener('click', () => { settings.showPresets = !settings.showPresets; presetEdit = false; saveSettings(); updateToolUI(); });
   if (settings.showPresets && !settings.presetsV2) { settings.showPresets = false; } settings.presetsV2 = true;
