@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.25.1';
+const APP_VERSION = '1.26.0';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -63,6 +63,7 @@ const ICONS = {
   book: '<path d="M2 4h7a3 3 0 013 3v13a2 2 0 00-2-2H2z"/><path d="M22 4h-7a3 3 0 00-3 3v13a2 2 0 012-2h8z"/>',
   play: '<path d="M7 4l13 8-13 8z" fill="currentColor"/>',
   up: '<path d="M18 15l-6-6-6 6"/>',
+  grip: '<path d="M5 8h14M5 12h14M5 16h14"/>',
   down: '<path d="M6 9l6 6 6-6"/>',
   edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/>',
   grid: '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>',
@@ -1115,7 +1116,8 @@ function setlistDetail(sl) {
   const items = sl.items.map((id, i) => {
     const s = scoreById(id);
     if (!s) return null;
-    return h('div', { class: 'row' },
+    return h('div', { class: 'row', 'data-i': i },
+      h('span', { class: 'sl-grip', 'aria-label': 'Ziehen zum Verschieben', title: 'Ziehen zum Verschieben', onpointerdown: (e) => startDrag(e) }, icon('grip')),
       h('span', { class: 'num' }, i + 1),
       h('div', { class: 'mini-thumb' }, s.thumb ? h('img', { src: s.thumb, alt: '' }) : null),
       h('div', { class: 'grow', onclick: () => playSetlist(sl, i) },
@@ -1129,6 +1131,59 @@ function setlistDetail(sl) {
     const [x] = sl.items.splice(i, 1);
     sl.items.splice(i + d, 0, x);
     save(); renderSetlists();
+  }
+  // Ziehen am Anfasser: Zeile folgt dem Finger, die anderen rücken nach
+  function startDrag(e) {
+    const row = e.currentTarget.closest('.row');
+    const list = row.parentElement;
+    const rows = [...list.children];
+    const from = rows.indexOf(row);
+    const idx = rows.map((r) => +r.dataset.i);
+    const rects = rows.map((r) => r.getBoundingClientRect());
+    const hgt = rects[from].height;
+    const y0 = e.clientY;
+    let to = from;
+    e.preventDefault();
+    row.classList.add('dragging');
+    list.classList.add('sorting');
+    const scroller = list.closest('.view, main, #view-setlists') || document.scrollingElement;
+    const onMove = (ev) => {
+      const dy = ev.clientY - y0;
+      row.style.transform = `translateY(${dy}px)`;
+      const mid = rects[from].top + hgt / 2 + dy;
+      to = from;
+      for (let k = 0; k < rects.length; k++) {
+        const c = rects[k].top + rects[k].height / 2;
+        if (k < from && mid < c) { to = k; break; }
+        if (k > from && mid > c) to = k;
+      }
+      rows.forEach((r, k) => {
+        if (k === from) return;
+        let sh = 0;
+        if (from < to && k > from && k <= to) sh = -hgt;
+        if (from > to && k >= to && k < from) sh = hgt;
+        r.style.transform = sh ? `translateY(${sh}px)` : '';
+      });
+      // am Rand mitscrollen
+      const vh = window.innerHeight;
+      if (ev.clientY > vh - 60) scroller.scrollBy?.(0, 12); else if (ev.clientY < 80) scroller.scrollBy?.(0, -12);
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      rows.forEach((r) => { r.style.transform = ''; });
+      row.classList.remove('dragging'); list.classList.remove('sorting');
+      if (to !== from) {
+        const [x] = sl.items.splice(idx[from], 1);
+        sl.items.splice(idx[to], 0, x);
+        save();
+      }
+      renderSetlists();
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   }
   return h('div', {},
     h('div', { class: 'sl-head' },
@@ -1188,7 +1243,7 @@ function playSetlist(sl, index) {
 const R = {
   queue: [], qi: 0, setlist: null, score: null, doc: null, page: 1,
   cache: new Map(), crops: new Map(), annos: new Map(), annoImgs: new Map(), renderToken: 0,
-  annotate: false, tool: 'pen', color: '#1a1a1a', undo: [], sawPen: false, sel: null, stamp: '\uE522',
+  annotate: false, tool: 'pen', color: settings.penColor || '#1a1a1a', hlColor: settings.hlColor || '#ffd400', undo: [], sawPen: false, sel: null, stamp: '\uE522',
   chromeTimer: null, wakeLock: null,
 };
 
@@ -1223,6 +1278,7 @@ async function openReader(queue, qi = 0, opts = {}) {
   history.pushState({ reader: true }, '');
   setAnnotate(false);
   showChrome(true);
+  updateClock();
   await loadScore(queue[qi], opts.fromStart ? 1 : null);
   requestWakeLock();
 }
@@ -1636,6 +1692,7 @@ function doCloseReader() {
   $('#pages').replaceChildren();
   $('#reader').hidden = true;
   document.body.classList.remove('reading');
+  updateClock();
   releaseWakeLock();
   practice?.scoreChanged();
   renderLibrary();
@@ -1879,6 +1936,20 @@ async function gotoScore(delta) {
   await loadScore(R.queue[i], 1);
 }
 
+// Uhrzeit oben in der Leseansicht (settings.clock, Standard an)
+let clockTimer = 0;
+function updateClock() {
+  const el = $('#r-clock');
+  if (!el) return;
+  const on = settings.clock !== false && !$('#reader').hidden;
+  el.hidden = !on;
+  clearTimeout(clockTimer);
+  if (!on) return;
+  const d = new Date();
+  el.textContent = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+  clockTimer = setTimeout(updateClock, (60 - d.getSeconds()) * 1000 + 50);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) updateClock(); });
 function showChrome(show, autoHide = true) {
   $('#reader').classList.toggle('chrome-hidden', !show);
   clearTimeout(R.chromeTimer);
@@ -1994,6 +2065,21 @@ const SIZES = { pen: [0.0016, 0.0028, 0.0048], hl: [0.012, 0.02, 0.03], white: [
 const RETOUCH_TOOLS = ['line', 'staff', 'white', 'rect', 'lasso'];
 const ITEM_FOR_TOOL = { link: ['link'], stamp: ['stamp', 'hairpin'], text: ['text'], rect: ['rect'], line: ['line'], staff: ['staff'], lasso: ['poly'] };
 const inkColor = () => (R.color === '#ffd400' ? '#1a1a1a' : R.color);
+const PEN_COLORS = [['#1a1a1a', 'Schwarz'], ['#6b6b6b', 'Grau'], ['#d2312d', 'Rot'], ['#8e1b1b', 'Dunkelrot'], ['#e87d1e', 'Orange'], ['#2e9b48', 'Grün'], ['#1f62d0', 'Blau'], ['#7b3fbf', 'Lila'], ['#8a5a2b', 'Braun'], ['#ffffff', 'Weiß']];
+const HL_COLORS = [['#ffd400', 'Gelb'], ['#7ed957', 'Grün'], ['#ff6fb5', 'Pink'], ['#ffa23a', 'Orange'], ['#5ec8ff', 'Hellblau'], ['#b58cff', 'Lila'], ['#ff5a4f', 'Rot'], ['#ffffff', 'Weiß']];
+function buildColorBar() {
+  const bar = $('#color-bar');
+  const hl = R.tool === 'hl';
+  const cur = hl ? R.hlColor : R.color;
+  bar.replaceChildren(h('span', { class: 'stamp-label' }, hl ? 'Marker' : 'Stift'),
+    ...(hl ? HL_COLORS : PEN_COLORS).map(([c, name]) => h('button', {
+      type: 'button', class: `tool swatch${c === cur ? ' active' : ''}`, 'aria-label': `${hl ? 'Marker' : 'Stift'} ${name}`, title: name,
+      onclick: () => {
+        if (hl) { R.hlColor = c; settings.hlColor = c; } else { R.color = c; settings.penColor = c; }
+        saveSettings(); updateToolUI();
+      },
+    }, h('span', { class: `dot${c === '#ffffff' ? ' white' : ''}${hl ? ' hl' : ''}`, style: `background:${c}` }))));
+}
 // Fast waagerechte oder senkrechte Linien einrasten lassen
 function snapLine(it, view) {
   const dx = (it.x2 - it.x1) * view.cssW, dy = (it.y2 - it.y1) * view.cssH;
@@ -2114,7 +2200,11 @@ function drawStroke(ctx, s, W, H) {
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   ctx.strokeStyle = s.c;
   ctx.lineWidth = Math.max(1, s.w * W);
-  if (s.t === 'hl') { ctx.globalAlpha = 0.38; ctx.globalCompositeOperation = 'multiply'; ctx.lineCap = 'butt'; }
+  if (s.t === 'hl') {
+    // Weißer Marker deckt ab, die anderen Farben scheinen durch
+    if (/^#f{6}$/i.test(s.c)) ctx.globalAlpha = 0.92; else { ctx.globalAlpha = 0.38; ctx.globalCompositeOperation = 'multiply'; }
+    ctx.lineCap = 'butt';
+  }
   ctx.beginPath();
   ctx.moveTo(p[0] * W, p[1] * H);
   if (p.length === 2) ctx.lineTo(p[0] * W + 0.1, p[1] * H + 0.1);
@@ -2297,13 +2387,18 @@ function setAnnotate(on) {
   if (!on) selectItem(null);
   for (const w of $$('#pages .page')) if (w.view) paintAnnos(w.view);
   if (on) { showChrome(true, false); updateToolUI(); }
-  else { $('#stamp-bar').hidden = true; $('#retouch-bar').hidden = true; if (!$('#reader').hidden) showChrome(true); }
+  else { $('#stamp-bar').hidden = true; $('#retouch-bar').hidden = true; $('#color-bar').hidden = true; if (!$('#reader').hidden) showChrome(true); }
 }
 function updateToolUI() {
   for (const b of $$('#anno-bar .tool[data-tool]')) {
-    const colorTool = b.dataset.tool === 'pen' || b.dataset.tool === 'hl';
+    const colorTool = b.dataset.tool === 'pen' && b.dataset.color;
     b.classList.toggle('active', b.dataset.tool === R.tool && (!colorTool || b.dataset.color === R.color));
   }
+  const hlB = $('#anno-bar .tool[data-tool="hl"]');
+  if (hlB) hlB.style.color = R.hlColor;
+  const showColors = R.annotate && (R.tool === 'pen' || R.tool === 'hl');
+  $('#color-bar').hidden = !showColors;
+  if (showColors) buildColorBar();
   for (const b of $$('#anno-bar .tool[data-size]')) b.classList.toggle('active', +b.dataset.size === settings.penSize);
   $('#stamp-bar').hidden = !(R.annotate && R.tool === 'stamp');
   const retouch = RETOUCH_TOOLS.includes(R.tool);
@@ -2479,7 +2574,7 @@ async function onDrawDown(e) {
     return;
   }
   const t = R.tool;
-  const stroke = { t, c: R.color, w: SIZES[t][settings.penSize - 1], p: [x, y] };
+  const stroke = { t, c: t === 'hl' ? R.hlColor : R.color, w: SIZES[t][settings.penSize - 1], p: [x, y] };
   drawing = { view, stroke, before, id: e.pointerId };
 }
 function addItem(view, item, before) {
@@ -2965,6 +3060,7 @@ async function openSettings(startPage) {
       h('div', { 'data-settings-slot': 'lesen' }),
       h('div', { class: 'section-title' }, 'Bildschirm'),
       check(settings.fullscreen !== false, 'Vollbild beim Lesen', 'Blendet auf dem iPad Uhrzeit und Statusleiste aus.', (on) => { settings.fullscreen = on; saveSettings(); }),
+      check(settings.clock !== false, 'Uhrzeit beim Lesen zeigen', 'Kleine Uhr ganz oben in der Mitte.', (on) => { settings.clock = on; saveSettings(); updateClock(); }),
       radios('sawake', [
         ['reading', 'Beim Lesen anlassen', 'Solange Noten offen sind, geht der Bildschirm nicht aus.'],
         ['always', 'Immer anlassen', 'Auch in der Übersicht.'],
@@ -3788,7 +3884,7 @@ function bindUI() {
   buildStampBar();
   document.fonts?.load(`40px ${STAMP_FONT}`).then(() => { for (const w of $$('#pages .page')) if (w.view) paintAnnos(w.view); }).catch(() => {});
   for (const b of $$('#anno-bar .tool[data-tool]')) {
-    b.addEventListener('click', () => { R.tool = b.dataset.tool; if (b.dataset.color) R.color = b.dataset.color; if (!['select', 'stamp', 'text', 'rect', 'link'].includes(R.tool)) selectItem(null); updateToolUI(); });
+    b.addEventListener('click', () => { R.tool = b.dataset.tool; if (b.dataset.color && R.tool === 'pen') { R.color = b.dataset.color; settings.penColor = R.color; saveSettings(); } if (!['select', 'stamp', 'text', 'rect', 'link'].includes(R.tool)) selectItem(null); updateToolUI(); });
   }
   for (const b of $$('#anno-bar .tool[data-size]')) {
     b.addEventListener('click', () => { settings.penSize = +b.dataset.size; saveSettings(); updateToolUI(); });
