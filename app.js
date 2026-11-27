@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.27.0';
+const APP_VERSION = '1.27.1';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -2154,11 +2154,48 @@ function buildPresetBar() {
     }, inner, presetEdit ? h('span', { class: 'pr-del' }, icon('x')) : null);
   });
   bar.replaceChildren(h('span', { class: 'stamp-label' }, 'Vorlagen'),
-    ...(items.length ? items : [h('span', { class: 'pr-hint' }, 'Stift, Marker oder Musikzeichen wählen und hier speichern')]),
+    ...(items.length ? items : [h('span', { class: 'pr-hint' }, 'Stift, Marker oder Musikzeichen wählen und mit + speichern')]),
     h('span', { class: 'sep' }),
     h('button', { type: 'button', class: 'tool wide', title: 'Aktuellen Stift oder aktuelles Zeichen als Vorlage speichern', onclick: () => savePreset('tool') }, icon('plus'), h('span', {}, 'Stift/Zeichen')),
-    h('button', { type: 'button', class: 'tool wide', title: 'Text als Vorlage speichern', onclick: () => savePreset('text') }, icon('plus'), h('span', {}, 'Text')),
     list.length ? h('button', { type: 'button', class: `tool wide${presetEdit ? ' active' : ''}`, onclick: () => { presetEdit = !presetEdit; buildPresetBar(); } }, h('span', {}, presetEdit ? 'Fertig' : 'Entfernen')) : null);
+}
+// Freier Text: Feld unten, Text kommt mitten auf die sichtbare Seite und ist danach ausgewählt (verschiebbar)
+function placeTextBar() {
+  const tb = $('#text-bar'), vv = window.visualViewport;
+  if (tb.hidden) return;
+  const kb = vv ? Math.max(0, innerHeight - vv.height - vv.offsetTop) : 0;
+  tb.style.bottom = kb + 'px';
+}
+function visiblePageView() {
+  let best = null, area = 0;
+  for (const w of $$('#pages .page')) {
+    if (!w.view) continue;
+    const r = w.getBoundingClientRect();
+    const a = Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
+    if (a > area) { area = a; best = w; }
+  }
+  return best;
+}
+function initTextBar() {
+  const tb = $('#text-bar'), inp = $('#a-text-in');
+  tb.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const txt = inp.value.trim();
+    if (!txt) { inp.focus(); return; }
+    const w = visiblePageView();
+    if (!w) return;
+    const view = w.view;
+    ensureAnnoCanvas(view);
+    const r = view.anno.getBoundingClientRect();
+    const cx = (Math.max(r.left, 0) + Math.min(r.right, innerWidth)) / 2, cy = (Math.max(r.top, 0) + Math.min(r.bottom, innerHeight)) / 2;
+    const x = Math.min(0.85, Math.max(0.02, (cx - r.left) / r.width - 0.08)), y = Math.min(0.95, Math.max(0.05, (cy - r.top) / r.height));
+    const before = snapshot(view.n);
+    addItem(view, { t: 'text', txt, x, y, s: 0.03, c: '#111' }, before);
+    inp.value = ''; inp.blur();
+    toast('Text zum Verschieben mit dem Finger ziehen');
+  });
+  window.visualViewport?.addEventListener('resize', placeTextBar);
+  window.visualViewport?.addEventListener('scroll', placeTextBar);
 }
 // Lineal zum Anlegen: liegt über den Noten, Stift/Marker/weißer Pinsel ziehen am Rand entlang gerade
 const RULER_H = 72;
@@ -2570,7 +2607,7 @@ function setAnnotate(on) {
   if (!on) selectItem(null);
   for (const w of $$('#pages .page')) if (w.view) paintAnnos(w.view);
   if (on) { showChrome(true, false); updateToolUI(); }
-  else { $('#stamp-bar').hidden = true; $('#retouch-bar').hidden = true; $('#color-bar').hidden = true; $('#preset-bar').hidden = true; placeRuler(); if (!$('#reader').hidden) showChrome(true); }
+  else { $('#stamp-bar').hidden = true; $('#retouch-bar').hidden = true; $('#color-bar').hidden = true; $('#preset-bar').hidden = true; $('#text-bar').hidden = true; $('#a-text-in').blur(); placeRuler(); if (!$('#reader').hidden) showChrome(true); }
 }
 function updateToolUI() {
   for (const b of $$('#anno-bar .tool[data-tool]')) {
@@ -2590,6 +2627,8 @@ function updateToolUI() {
   $('#a-ruler').classList.toggle('active', !!R.ruler);
   $('#a-presets').classList.toggle('active', !!settings.showPresets);
   $('#preset-bar').hidden = !(R.annotate && settings.showPresets);
+  const tb = $('#text-bar'), showText = R.annotate && R.tool === 'text' && !R.presetText;
+  if (tb.hidden === showText) { tb.hidden = !showText; placeTextBar(); }
   if (!$('#preset-bar').hidden) buildPresetBar();
   placeRuler();
   for (const b of $$('#retouch-bar .tool')) b.classList.toggle('active', b.dataset.rt === R.tool);
@@ -2756,8 +2795,10 @@ async function onDrawDown(e) {
   }
   if (R.tool === 'text') {
     drawing = null;
-    const txt = R.presetText || await askText();
-    if (!txt) return;
+    const inp = $('#a-text-in');
+    const txt = R.presetText || inp.value.trim();
+    if (!txt) { inp.focus(); return; }
+    if (!R.presetText) { inp.value = ''; inp.blur(); }
     const item = { t: 'text', txt, x, y, s: 0.03, c: '#111' };
     addItem(view, item, before);
     return;
@@ -4066,6 +4107,7 @@ function bindUI() {
   $('#a-clear').addEventListener('click', clearPageAnnos);
   $('#a-delete').addEventListener('click', deleteSelected);
   $('#a-ruler').addEventListener('click', () => toggleRuler());
+  initTextBar();
   $('#a-presets').addEventListener('click', () => { settings.showPresets = !settings.showPresets; presetEdit = false; saveSettings(); updateToolUI(); });
   initRuler();
   $('#a-retouch').addEventListener('click', () => {
@@ -4076,7 +4118,7 @@ function bindUI() {
   buildStampBar();
   document.fonts?.load(`40px ${STAMP_FONT}`).then(() => { for (const w of $$('#pages .page')) if (w.view) paintAnnos(w.view); }).catch(() => {});
   for (const b of $$('#anno-bar .tool[data-tool]')) {
-    b.addEventListener('click', () => { R.tool = b.dataset.tool; R.presetText = null; if (b.dataset.color && R.tool === 'pen') { R.color = b.dataset.color; settings.penColor = R.color; saveSettings(); } if (!['select', 'stamp', 'text', 'rect', 'link'].includes(R.tool)) selectItem(null); updateToolUI(); });
+    b.addEventListener('click', () => { R.tool = b.dataset.tool; R.presetText = null; if (b.dataset.color && R.tool === 'pen') { R.color = b.dataset.color; settings.penColor = R.color; saveSettings(); } if (!['select', 'stamp', 'text', 'rect', 'link'].includes(R.tool)) selectItem(null); updateToolUI(); if (R.tool === 'text') $('#a-text-in').focus(); });
   }
   for (const b of $$('#anno-bar .tool[data-size]')) {
     b.addEventListener('click', () => { settings.penSize = +b.dataset.size; saveSettings(); updateToolUI(); });

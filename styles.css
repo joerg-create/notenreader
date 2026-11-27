@@ -794,3 +794,9 @@ body.scanning { overflow: hidden; }
 #preset-bar .pr-del .ic, #preset-bar .pr-del svg { width: 10px; height: 10px; }
 #preset-bar .preset.editing { animation: pr-wiggle .3s ease-in-out infinite alternate; }
 @keyframes pr-wiggle { from { transform: rotate(-2deg); } to { transform: rotate(2deg); } }
+/* Textfeld unten */
+#text-bar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; gap: 8px; align-items: center;
+  padding: 10px calc(12px + var(--sar)) calc(10px + var(--sab)) calc(12px + var(--sal)); background: rgba(30,31,36,.96); box-shadow: 0 -4px 16px rgba(0,0,0,.25); }
+#text-bar[hidden] { display: none; }
+#text-bar input { flex: 1; min-width: 0; font-size: 17px; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.2); background: #fff; color: #111; }
+#text-bar .btn { flex: none; }
