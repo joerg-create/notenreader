@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.27.1';
+const APP_VERSION = '1.28.0';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -2120,7 +2120,7 @@ function applyPreset(p) {
   selectItem(null); updateToolUI();
 }
 async function savePreset(kind) {
-  const list = settings.presets || (settings.presets = []);
+  const list = presetList();
   let p = null;
   if (kind === 'text') {
     const txt = await askText();
@@ -2132,32 +2132,52 @@ async function savePreset(kind) {
   else { toast('Erst einen Stift, Marker oder ein Musikzeichen wählen'); return; }
   if (list.some((q) => JSON.stringify(q) === JSON.stringify(p))) { toast('Diese Vorlage gibt es schon'); return; }
   list.push(p); saveSettings();
+  toast('Als Vorlage gespeichert');
   if (p.k === 'text') applyPreset(p); else updateToolUI();
+}
+const DEFAULT_PRESETS = [
+  { k: 'pen', c: '#1a1a1a', s: 1 }, { k: 'pen', c: '#1a1a1a', s: 2 }, { k: 'pen', c: '#1a1a1a', s: 3 },
+  { k: 'pen', c: '#d2312d', s: 2 }, { k: 'pen', c: '#1f62d0', s: 2 }, { k: 'white', c: '#ffffff', s: 2 },
+  { k: 'hl', c: '#ffd400', s: 2 }, { k: 'hl', c: '#7ed957', s: 2 }, { k: 'hl', c: '#ff6fb5', s: 2 },
+];
+function presetList() {
+  if (!Array.isArray(settings.presets)) { settings.presets = DEFAULT_PRESETS.map((p) => ({ ...p })); saveSettings(); }
+  return settings.presets;
+}
+function isDark(c) {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(c || '');
+  if (!m) return false;
+  const [r, g, b] = m.slice(1).map((x) => parseInt(x, 16) / 255);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.35;
+}
+function presetIcon(p) {
+  if (p.k === 'text') return h('span', { class: 'pr-text' }, p.txt);
+  if (p.k === 'stamp') return h('span', { class: `pr-glyph${p.g.startsWith('hairpin') ? ' hp' : ''}` }, p.g.startsWith('hairpin') ? (p.g.endsWith('<') ? '<' : '>') : p.g);
+  const w = p.k === 'pen' ? [1.6, 2.6, 4.2][p.s - 1] : [6, 8, 10][p.s - 1];
+  const svg = `<svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true"><line x1="7" y1="21" x2="21" y2="7" stroke="${p.c}" stroke-width="${w}" stroke-linecap="${p.k === 'hl' ? 'square' : 'round'}"${p.k === 'hl' ? ' stroke-opacity=".8"' : ''}/></svg>`;
+  const el = h('span', { class: `pr-stroke${isDark(p.c) ? ' on-light' : ''}` });
+  el.innerHTML = svg;
+  return el;
+}
+function renderPresetsInline() {
+  const box = $('#preset-inline');
+  const list = presetList();
+  box.replaceChildren(...list.map((p, i) => h('button', {
+    type: 'button', class: `tool preset${presetActive(p) ? ' active' : ''}${presetEdit ? ' editing' : ''}`,
+    'aria-label': p.k === 'text' ? `Text ${p.txt}` : p.k === 'stamp' ? 'Musikzeichen' : `${p.k === 'hl' ? 'Marker' : p.k === 'white' ? 'Weißer Pinsel' : 'Stift'} Stärke ${p.s}`,
+    onclick: () => {
+      if (presetEdit) { list.splice(i, 1); saveSettings(); updateToolUI(); return; }
+      applyPreset(p);
+    },
+  }, presetIcon(p), presetEdit ? h('span', { class: 'pr-del' }, icon('x')) : null)));
 }
 function buildPresetBar() {
   const bar = $('#preset-bar');
-  const list = settings.presets || [];
-  const items = list.map((p, i) => {
-    let inner;
-    if (p.k === 'text') inner = h('span', { class: 'pr-text' }, p.txt);
-    else if (p.k === 'stamp') inner = h('span', { class: `pr-glyph${p.g.startsWith('hairpin') ? ' hp' : ''}` }, p.g.startsWith('hairpin') ? (p.g.endsWith('<') ? '<' : '>') : p.g);
-    else inner = [h('span', { class: `dot${p.k === 'hl' ? ' hl' : ''}${p.c === '#ffffff' ? ' white' : ''}`, style: `background:${p.c}` }),
-      h('span', { class: `sz s${p.s}`, style: p.k === 'pen' ? '' : `background:${p.c}` }),
-      p.k !== 'pen' ? h('span', { class: 'pr-k' }, p.k === 'hl' ? 'M' : 'W') : null];
-    return h('button', {
-      type: 'button', class: `tool preset${presetActive(p) ? ' active' : ''}${presetEdit ? ' editing' : ''}`,
-      title: p.k === 'text' ? `Text „${p.txt}“` : p.k === 'stamp' ? 'Musikzeichen' : `${p.k === 'hl' ? 'Marker' : p.k === 'white' ? 'Weißer Pinsel' : 'Stift'}, Stärke ${p.s}`,
-      onclick: () => {
-        if (presetEdit) { list.splice(i, 1); saveSettings(); buildPresetBar(); return; }
-        applyPreset(p);
-      },
-    }, inner, presetEdit ? h('span', { class: 'pr-del' }, icon('x')) : null);
-  });
+  const list = presetList();
   bar.replaceChildren(h('span', { class: 'stamp-label' }, 'Vorlagen'),
-    ...(items.length ? items : [h('span', { class: 'pr-hint' }, 'Stift, Marker oder Musikzeichen wählen und mit + speichern')]),
-    h('span', { class: 'sep' }),
-    h('button', { type: 'button', class: 'tool wide', title: 'Aktuellen Stift oder aktuelles Zeichen als Vorlage speichern', onclick: () => savePreset('tool') }, icon('plus'), h('span', {}, 'Stift/Zeichen')),
-    list.length ? h('button', { type: 'button', class: `tool wide${presetEdit ? ' active' : ''}`, onclick: () => { presetEdit = !presetEdit; buildPresetBar(); } }, h('span', {}, presetEdit ? 'Fertig' : 'Entfernen')) : null);
+    h('button', { type: 'button', class: 'tool wide', title: 'Aktuellen Stift, Marker oder aktuelles Musikzeichen als Vorlage speichern', onclick: () => savePreset('tool') }, icon('plus'), h('span', {}, 'Aktuelles speichern')),
+    list.length ? h('button', { type: 'button', class: `tool wide${presetEdit ? ' active' : ''}`, onclick: () => { presetEdit = !presetEdit; updateToolUI(); } }, h('span', {}, presetEdit ? 'Fertig' : 'Entfernen')) : null,
+    h('span', { class: 'pr-hint' }, presetEdit ? 'Vorlage oben antippen, um sie zu entfernen' : 'Stift, Farbe und Stärke einstellen oder ein Musikzeichen wählen, dann speichern'));
 }
 // Freier Text: Feld unten, Text kommt mitten auf die sichtbare Seite und ist danach ausgewählt (verschiebbar)
 function placeTextBar() {
@@ -2616,6 +2636,9 @@ function updateToolUI() {
   }
   const hlB = $('#anno-bar .tool[data-tool="hl"]');
   if (hlB) hlB.style.color = R.hlColor;
+  const penB = $('#anno-bar .tool[data-tool="pen"]');
+  if (penB) penB.style.color = isDark(R.color) ? '' : R.color;
+  if (R.annotate) renderPresetsInline();
   const showColors = R.annotate && (R.tool === 'pen' || R.tool === 'hl');
   $('#color-bar').hidden = !showColors;
   if (showColors) buildColorBar();
@@ -4109,6 +4132,7 @@ function bindUI() {
   $('#a-ruler').addEventListener('click', () => toggleRuler());
   initTextBar();
   $('#a-presets').addEventListener('click', () => { settings.showPresets = !settings.showPresets; presetEdit = false; saveSettings(); updateToolUI(); });
+  if (settings.showPresets && !settings.presetsV2) { settings.showPresets = false; } settings.presetsV2 = true;
   initRuler();
   $('#a-retouch').addEventListener('click', () => {
     if (!RETOUCH_TOOLS.includes(R.tool)) R.tool = settings.retouchTool || 'line';

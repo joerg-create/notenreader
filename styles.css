@@ -800,3 +800,14 @@ body.scanning { overflow: hidden; }
 #text-bar[hidden] { display: none; }
 #text-bar input { flex: 1; min-width: 0; font-size: 17px; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.2); background: #fff; color: #111; }
 #text-bar .btn { flex: none; }
+/* Vorlagen in der Werkzeugleiste */
+#preset-inline { display: contents; }
+#anno-bar .preset { flex: none; position: relative; display: inline-flex; align-items: center; justify-content: center; }
+#anno-bar .pr-stroke { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; }
+#anno-bar .pr-stroke.on-light { background: #c9cbd1; }
+#anno-bar .pr-glyph { font-family: Bravura; font-size: 24px; line-height: 1; }
+#anno-bar .pr-glyph.hp { font: 300 22px/1 system-ui, sans-serif; transform: scaleX(1.5); }
+#anno-bar .pr-text { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 13px/1 system-ui, sans-serif; }
+#anno-bar .preset .pr-del { position: absolute; top: -2px; right: -2px; width: 16px; height: 16px; border-radius: 50%; background: #d2312d; color: #fff; display: grid; place-items: center; }
+#anno-bar .preset .pr-del svg { width: 10px; height: 10px; }
+#anno-bar .preset.editing { animation: pr-wiggle .3s ease-in-out infinite alternate; }
