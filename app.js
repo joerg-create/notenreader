@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.29.1';
+const APP_VERSION = '1.29.2';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -1206,30 +1206,46 @@ function setlistDetail(sl) {
 
 async function pickScores(sl) {
   if (!scores.length) { toast('Importiere zuerst ein paar Noten'); return; }
-  const chosen = new Set();
+  // Mehrere Stücke antippen; die Reihenfolge des Antippens wird die Reihenfolge in der Setlist
+  const chosen = [];
   const search = h('input', { type: 'search', placeholder: 'Suchen', autocomplete: 'off' });
-  const listEl = h('div', { class: 'pick-list' });
+  const listEl = h('div', { class: 'pick-list multi' });
+  const info = h('div', { class: 'pick-info' });
+  let addBtn = null;
+  const updateInfo = () => {
+    info.textContent = chosen.length ? `${chosen.length} ${chosen.length === 1 ? 'Stück' : 'Stücke'} ausgewählt, in dieser Reihenfolge` : 'Mehrere Stücke nacheinander antippen. Die Reihenfolge des Antippens wird übernommen.';
+    if (!addBtn) addBtn = [...document.querySelectorAll('#dlg .btn.primary')].pop();
+    if (addBtn) addBtn.textContent = chosen.length > 1 ? `${chosen.length} hinzufügen` : 'Hinzufügen';
+  };
+  let shown = [];
   const draw = () => {
     const q = search.value.trim().toLowerCase();
-    const list = scores.filter((s) => matchesQuery(s, q))
-      .sort((a, b) => collator.compare(a.title, b.title));
-    listEl.replaceChildren(...list.map((s) => {
-      const cb = h('input', { type: 'checkbox', checked: chosen.has(s.id), onchange: () => { cb.checked ? chosen.add(s.id) : chosen.delete(s.id); } });
-      return h('label', {}, cb, h('div', { class: 'grow' }, h('div', { class: 't' }, s.title), h('div', { class: 's note' }, s.composer || '')),
-        sl.items.includes(s.id) ? h('span', { class: 'note' }, 'enthalten') : null);
+    shown = scores.filter((s) => matchesQuery(s, q)).sort((a, b) => collator.compare(a.title, b.title));
+    listEl.replaceChildren(...shown.map((s) => {
+      const k = chosen.indexOf(s.id);
+      return h('button', { type: 'button', 'data-id': s.id, class: `pick-row${k >= 0 ? ' on' : ''}`, onclick: () => {
+        const i = chosen.indexOf(s.id);
+        if (i >= 0) chosen.splice(i, 1); else chosen.push(s.id);
+        marks(); updateInfo();
+      } },
+        h('span', { class: 'pick-mark' }, k >= 0 ? String(k + 1) : ''),
+        h('div', { class: 'grow' }, h('div', { class: 't' }, s.title), h('div', { class: 's note' }, [s.ref, s.composer].filter(Boolean).join(' · '))),
+        sl.items.includes(s.id) ? h('span', { class: 'note' }, 'schon drin') : null);
     }));
   };
+  const marks = () => { for (const row of listEl.children) { const k = chosen.indexOf(row.dataset.id); row.classList.toggle('on', k >= 0); row.firstChild.textContent = k >= 0 ? String(k + 1) : ''; } };
   search.addEventListener('input', draw);
+  const allBtn = h('button', { type: 'button', class: 'btn small', onclick: () => { for (const s of shown) if (!chosen.includes(s.id)) chosen.push(s.id); draw(); updateInfo(); } }, 'Alle Treffer');
+  const noneBtn = h('button', { type: 'button', class: 'btn small', onclick: () => { chosen.length = 0; draw(); updateInfo(); } }, 'Keine');
   draw();
   const r = await dialog({
     title: `Zu „${sl.name}“ hinzufügen`,
-    body: [field('Suche', search), listEl],
+    body: [field('Suche', search), h('div', { class: 'pick-tools' }, info, allBtn, noneBtn), listEl],
     actions: [{ label: 'Abbrechen', value: null }, { label: 'Hinzufügen', value: 'ok', primary: true }],
+    onOpen: () => updateInfo(),
   });
-  if (r !== 'ok' || !chosen.size) return;
-  // Reihenfolge wie in der Liste (alphabetisch) übernehmen
-  const ordered = scores.filter((s) => chosen.has(s.id)).sort((a, b) => collator.compare(a.title, b.title));
-  sl.items.push(...ordered.map((s) => s.id));
+  if (r !== 'ok' || !chosen.length) return;
+  sl.items.push(...chosen);
   await db.put('setlists', sl);
   renderSetlists();
 }

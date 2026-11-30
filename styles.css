@@ -818,3 +818,11 @@ body.scanning { overflow: hidden; }
 #anno-bar .picker .cur { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #2a2b30; }
 #text-bar select { flex: none; font-size: 15px; padding: 9px 8px; border-radius: 10px; border: 1px solid rgba(255,255,255,.2); background: #3a3b42; color: #f2f2f2; max-width: 34vw; }
 @media (max-width: 600px) { #text-bar { flex-wrap: wrap; } #text-bar input { flex-basis: 100%; order: 3; } #text-bar .btn { order: 4; margin-left: auto; } }
+/* Mehrfachauswahl beim Zusammenstellen */
+.pick-tools { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.pick-info { flex: 1; font-size: 13px; color: var(--muted); }
+.pick-list.multi .pick-row { display: flex; width: 100%; align-items: center; gap: 12px; padding: 10px 12px; border: 0; border-top: 1px solid var(--line); background: none; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.pick-list.multi .pick-row:first-child { border-top: 0; }
+.pick-list.multi .pick-row.on { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.pick-mark { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; font: 700 13px/1 system-ui, sans-serif; }
+.pick-row.on .pick-mark { background: var(--accent); border-color: var(--accent); color: #1a1406; }
