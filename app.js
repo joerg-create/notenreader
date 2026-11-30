@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.29.3';
+const APP_VERSION = '1.29.4';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -3276,7 +3276,13 @@ async function deliverFiles(files, title, hint) {
   return shared || r === 'ok';
 }
 
+let exportBusy = false;
 async function exportBackup() {
+  if (exportBusy) { toast('Sicherung läuft schon …', 2000); return; }
+  exportBusy = true;
+  try { await exportBackupInner(); } finally { exportBusy = false; }
+}
+async function exportBackupInner() {
   toast('Sicherung wird erstellt …', 60000);
   const date0 = new Date().toISOString().slice(0, 10);
   if (await nativeFiles()) {
