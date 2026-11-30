@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.29.4';
+const APP_VERSION = '1.30.0';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -3276,6 +3276,68 @@ async function deliverFiles(files, title, hint) {
   return shared || r === 'ok';
 }
 
+/* Alle PDFs als ZIP (ohne Kompression, PDFs sind schon gepackt). Stück für Stück geschrieben. */
+const CRC_TABLE = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(u8) { let c = 0xffffffff; for (let i = 0; i < u8.length; i++) c = CRC_TABLE[(c ^ u8[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+function pdfFileName(s, used) {
+  let base = (s.file || s.title || s.id || 'Noten').replace(/\.pdf$/i, '');
+  base = base.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) || 'Noten';
+  let name = base + '.pdf', k = 2;
+  while (used.has(name.toLowerCase())) name = `${base} (${k++}).pdf`;
+  used.add(name.toLowerCase());
+  return name;
+}
+let zipBusy = false;
+async function exportPdfZip() {
+  if (zipBusy) { toast('Export läuft schon …', 2000); return; }
+  zipBusy = true;
+  const enc = new TextEncoder();
+  const d = new Date();
+  const dosTime = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+  const dosDate = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  const zipName = `Notenreader-PDFs-${d.toISOString().slice(0, 10)}.zip`;
+  const native = await nativeFiles();
+  let sink = null; const parts = [];
+  const write = async (blob) => { if (native) await sink.blob(blob); else parts.push(blob); };
+  try {
+    toast('PDFs werden gesammelt …', 60000);
+    if (native) sink = await nativeSink(zipName, 'application/zip');
+    const ids = await db.keys('scores');
+    const used = new Set(), central = [];
+    let offset = 0, n = 0;
+    for (const id of ids) {
+      const s = await db.get('scores', id);
+      const f = await db.get('files', id);
+      if (!s || !f?.data) continue;
+      const data = new Uint8Array(f.data);
+      const name = enc.encode(pdfFileName(s, used));
+      const crc = crc32(data), size = data.length;
+      const lh = new DataView(new ArrayBuffer(30));
+      lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true);
+      lh.setUint16(10, dosTime, true); lh.setUint16(12, dosDate, true); lh.setUint32(14, crc, true);
+      lh.setUint32(18, size, true); lh.setUint32(22, size, true); lh.setUint16(26, name.length, true); lh.setUint16(28, 0, true);
+      await write(new Blob([lh.buffer, name, data]));
+      const ch = new DataView(new ArrayBuffer(46));
+      ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(10, 0, true);
+      ch.setUint16(12, dosTime, true); ch.setUint16(14, dosDate, true); ch.setUint32(16, crc, true); ch.setUint32(20, size, true); ch.setUint32(24, size, true);
+      ch.setUint16(28, name.length, true); ch.setUint32(42, offset, true);
+      central.push(new Uint8Array(ch.buffer), name);
+      offset += 30 + name.length + size;
+      if (++n % 25 === 0) toast(`PDFs werden gesammelt … ${n} von ${ids.length}`, 60000);
+    }
+    const cdSize = central.reduce((a, u) => a + u.length, 0);
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, n, true); end.setUint16(10, n, true);
+    end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+    await write(new Blob([...central, end.buffer]));
+    toast(`${n} PDFs gesammelt`, 1500);
+    if (native) { const token = await sink.finish(); await nativeShare([token], 'Notenreader-PDFs'); }
+    else await deliverFiles([new File(parts, zipName, { type: 'application/zip' })], 'PDFs fertig', 'Die ZIP-Datei enthält alle Noten als einzelne PDFs. In der Dateien-App einmal antippen, dann wird sie entpackt.');
+  } catch (e) {
+    console.error(e); sink?.abort();
+    toast('Export ging nicht: ' + (e.message || e), 6000);
+  } finally { zipBusy = false; }
+}
 let exportBusy = false;
 async function exportBackup() {
   if (exportBusy) { toast('Sicherung läuft schon …', 2000); return; }
@@ -3499,6 +3561,10 @@ async function openSettings(startPage) {
       h('div', { class: 'menu' },
         h('button', { type: 'button', class: 'btn', onclick: () => { $('#dlg').closeWith(null); exportBackup(); } }, icon('download'), 'Sicherung exportieren'),
         pickOption({ iconName: 'upload', title: 'Sicherung einlesen', sub: 'Notenreader-Sicherung (.json)', accept: '.json,application/json', onFiles: (f) => importBackup(f[0]) })),
+      h('div', { class: 'section-title' }, 'PDFs'),
+      h('p', { class: 'note' }, 'Alle Noten als einzelne PDF-Dateien in einer ZIP-Datei, mit dem ursprünglichen Dateinamen. Anmerkungen sind darin nicht enthalten.'),
+      h('div', { class: 'menu' },
+        h('button', { type: 'button', class: 'btn', onclick: () => { $('#dlg').closeWith(null); exportPdfZip(); } }, icon('download'), 'Alle PDFs als ZIP exportieren')),
     ] },
     { id: 'about', icon: 'more', title: 'Über die App', sub: () => `Version ${APP_VERSION}, ${scores.length} Stücke`, render: () => [
       h('p', {}, `Notenreader ${APP_VERSION}`),
