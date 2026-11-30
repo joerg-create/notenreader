@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.29.0';
+const APP_VERSION = '1.29.1';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -3162,8 +3162,72 @@ function blobToBase64(blob) {
 /* Fertige Dateien ausliefern. Auf iPad/iPhone über das Teilen-Menü („In Dateien sichern“).
    Teilen verlangt einen frischen Fingertipp, nach langem Erstellen ist der alte verbraucht –
    deshalb zeigt ein Dialog einen eigenen Knopf. Auf dem Mac/PC ganz normal herunterladen. */
+/* Native App (iPad/iPhone): Dateien stückweise an die App geben, die sie über das iOS-Teilenblatt
+   („In Dateien sichern“) anbietet. WKWebView kann weder navigator.share noch Downloads.
+   Vertrag mit der App (Nachricht an messageHandlers.notenreader, Antwort per window.__nativeFiles.resolve(id, {ok, value, error})):
+   fileBegin {name, mime} → {token} · fileChunk {token, text} oder {token, b64} (anhängen) ·
+   fileFinish {token} → {} · fileShare {tokens, title} → {completed} · fileAbort {token} */
+const nfBridge = window.webkit?.messageHandlers?.notenreader || null;
+let nfSeq = 0;
+const nfPending = new Map();
+window.__nativeFiles = {
+  resolve(id, res) {
+    const p = nfPending.get(id);
+    if (!p) return;
+    nfPending.delete(id);
+    if (res && res.ok) p.resolve(res.value); else p.reject(new Error(res?.error || 'App: Fehler beim Speichern'));
+  },
+};
+function nfCall(cmd, args = {}) {
+  return new Promise((resolve, reject) => {
+    const id = 'f' + (++nfSeq);
+    nfPending.set(id, { resolve, reject });
+    try { nfBridge.postMessage({ id, cmd, args, reply: '__nativeFiles' }); } catch (e) { nfPending.delete(id); reject(e); }
+  });
+}
+let nativeFilesOk = null;
+async function nativeFiles() {
+  if (!nfBridge) return false;
+  if (nativeFilesOk === null) {
+    nativeFilesOk = await Promise.race([nfCall('fileCaps').then((r) => !!r?.share).catch(() => false), new Promise((r) => setTimeout(() => r(false), 1500))]);
+  }
+  return nativeFilesOk;
+}
+// Schreibt Text oder Blobs häppchenweise in eine Datei der App (wenig Speicher im WebView)
+async function nativeSink(name, mime) {
+  const { token } = await nfCall('fileBegin', { name, mime });
+  let buf = '';
+  const flush = async () => { if (buf) { const text = buf; buf = ''; await nfCall('fileChunk', { token, text }); } };
+  return {
+    token,
+    async text(str) { buf += str; if (buf.length > 2_000_000) await flush(); },
+    async blob(b) {
+      await flush();
+      const CH = 3 * 1024 * 1024; // Vielfaches von 3, damit Base64 ohne Füllzeichen in der Mitte bleibt
+      for (let o = 0; o < b.size; o += CH) await nfCall('fileChunk', { token, b64: await blobToBase64(b.slice(o, o + CH)) });
+    },
+    async b64of(b) { // PDF als Base64-Text mitten in JSON
+      await flush();
+      const CH = 3 * 1024 * 1024;
+      for (let o = 0; o < b.size; o += CH) await nfCall('fileChunk', { token, text: await blobToBase64(b.slice(o, o + CH)) });
+    },
+    async finish() { await flush(); await nfCall('fileFinish', { token }); return token; },
+    abort() { nfCall('fileAbort', { token }).catch(() => {}); },
+  };
+}
+async function nativeShare(tokens, title) {
+  const r = await nfCall('fileShare', { tokens, title });
+  return !!r?.completed;
+}
 async function deliverFiles(files, title, hint) {
   const mb = files.reduce((a, f) => a + f.size, 0) / 1048576;
+  if (await nativeFiles()) {
+    try {
+      const tokens = [];
+      for (const f of files) { const s = await nativeSink(f.name, f.type || 'application/octet-stream'); await s.blob(f); tokens.push(await s.finish()); }
+      return await nativeShare(tokens, title);
+    } catch (e) { console.error(e); toast('Speichern ging nicht: ' + (e.message || e), 6000); return false; }
+  }
   const canShare = !!navigator.canShare?.({ files });
   const download = () => {
     for (const f of files) {
@@ -3196,6 +3260,33 @@ async function deliverFiles(files, title, hint) {
 async function exportBackup() {
   toast('Sicherung wird erstellt …', 60000);
   const [allScores, allSetlists, allAnnos] = await Promise.all([db.all('scores'), db.all('setlists'), db.all('annos')]);
+  const date0 = new Date().toISOString().slice(0, 10);
+  if (await nativeFiles()) {
+    // In der App direkt in eine Datei schreiben, Stück für Stück (bei hunderten PDFs sonst zu viel Speicher)
+    let sink = null;
+    try {
+      sink = await nativeSink(`Notenreader-Sicherung-${date0}.json`, 'application/json');
+      await sink.text(`{"app":"Notenreader","format":1,"exported":${JSON.stringify(new Date().toISOString())},"scores":${JSON.stringify(allScores)},"setlists":${JSON.stringify(allSetlists)},"annos":${JSON.stringify(allAnnos)},"files":[`);
+      let first = true, n = 0;
+      for (const s of allScores) {
+        const f = await db.get('files', s.id);
+        if (!f) continue;
+        await sink.text(`${first ? '' : ','}{"id":${JSON.stringify(s.id)},"data":"`);
+        await sink.b64of(new Blob([f.data]));
+        await sink.text('"}');
+        first = false;
+        if (++n % 25 === 0) toast(`Sicherung wird erstellt … ${n} von ${allScores.length}`, 60000);
+      }
+      await sink.text(']}');
+      const token = await sink.finish();
+      toast('Sicherung erstellt', 1500);
+      await nativeShare([token], 'Notenreader-Sicherung');
+    } catch (e) {
+      console.error(e); sink?.abort();
+      toast('Sicherung ging nicht: ' + (e.message || e), 6000);
+    }
+    return;
+  }
   const parts = [`{"app":"Notenreader","format":1,"exported":${JSON.stringify(new Date().toISOString())},`,
     `"scores":${JSON.stringify(allScores)},"setlists":${JSON.stringify(allSetlists)},"annos":${JSON.stringify(allAnnos)},"files":[`];
   let first = true;
@@ -4244,7 +4335,7 @@ async function main() {
 main();
 
 // Für Tests im Browser
-window.__notenreader = { importFiles, R, settings, exportSync, importSync, db, editScore, skewOfCanvas, scoreById: (id) => scoreById(id) };
+window.__notenreader = { deliver: (f, t, h) => deliverFiles(f, t, h), importFiles, R, settings, exportSync, importSync, db, editScore, skewOfCanvas, scoreById: (id) => scoreById(id) };
 // Schnittstelle für die iPad/iPhone-App (iCloud-Abgleich, Kurzbefehle)
 window.notenreaderApp = {
   version: APP_VERSION,
