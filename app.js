@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.29.2';
+const APP_VERSION = '1.29.3';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -3216,7 +3216,10 @@ async function nativeSink(name, mime) {
   const flush = async () => { if (buf) { const text = buf; buf = ''; await nfCall('fileChunk', { token, text }); } };
   return {
     token,
-    async text(str) { buf += str; if (buf.length > 2_000_000) await flush(); },
+    async text(str) {
+      // nie mehr als ~2 MB pro Nachricht, sonst kopiert WebKit riesige Strings
+      for (let o = 0; o < str.length; o += 1_000_000) { buf += str.slice(o, o + 1_000_000); if (buf.length >= 1_000_000) await flush(); }
+    },
     async blob(b) {
       await flush();
       const CH = 3 * 1024 * 1024; // Vielfaches von 3, damit Base64 ohne Füllzeichen in der Mitte bleibt
@@ -3275,23 +3278,32 @@ async function deliverFiles(files, title, hint) {
 
 async function exportBackup() {
   toast('Sicherung wird erstellt …', 60000);
-  const [allScores, allSetlists, allAnnos] = await Promise.all([db.all('scores'), db.all('setlists'), db.all('annos')]);
   const date0 = new Date().toISOString().slice(0, 10);
   if (await nativeFiles()) {
     // In der App direkt in eine Datei schreiben, Stück für Stück (bei hunderten PDFs sonst zu viel Speicher)
     let sink = null;
     try {
       sink = await nativeSink(`Notenreader-Sicherung-${date0}.json`, 'application/json');
-      await sink.text(`{"app":"Notenreader","format":1,"exported":${JSON.stringify(new Date().toISOString())},"scores":${JSON.stringify(allScores)},"setlists":${JSON.stringify(allSetlists)},"annos":${JSON.stringify(allAnnos)},"files":[`);
+      // Alles einzeln lesen und schreiben: Vorschaubilder und forScore-Anmerkungsbilder sind zusammen sehr groß
+      const ids = await db.keys('scores');
+      await sink.text(`{"app":"Notenreader","format":1,"exported":${JSON.stringify(new Date().toISOString())},"scores":[`);
+      let c = 0;
+      for (const id of ids) { const s = await db.get('scores', id); if (s) await sink.text((c++ ? ',' : '') + JSON.stringify(s)); }
+      await sink.text(`],"setlists":${JSON.stringify(await db.all('setlists'))},"annos":[`);
+      const akeys = await db.keys('annos');
+      c = 0;
+      for (const k of akeys) { const a = await db.get('annos', k); if (a) await sink.text((c++ ? ',' : '') + JSON.stringify(a)); }
+      await sink.text('],"files":[');
       let first = true, n = 0;
-      for (const s of allScores) {
+      for (const id of ids) {
+        const s = { id };
         const f = await db.get('files', s.id);
         if (!f) continue;
         await sink.text(`${first ? '' : ','}{"id":${JSON.stringify(s.id)},"data":"`);
         await sink.b64of(new Blob([f.data]));
         await sink.text('"}');
         first = false;
-        if (++n % 25 === 0) toast(`Sicherung wird erstellt … ${n} von ${allScores.length}`, 60000);
+        if (++n % 25 === 0) toast(`Sicherung wird erstellt … ${n} von ${ids.length}`, 60000);
       }
       await sink.text(']}');
       const token = await sink.finish();
@@ -3303,6 +3315,8 @@ async function exportBackup() {
     }
     return;
   }
+  if (nfBridge) { toast('Bitte die Notenreader-App aktualisieren, diese Version kann keine Sicherung speichern.', 6000); return; }
+  const [allScores, allSetlists, allAnnos] = await Promise.all([db.all('scores'), db.all('setlists'), db.all('annos')]);
   const parts = [`{"app":"Notenreader","format":1,"exported":${JSON.stringify(new Date().toISOString())},`,
     `"scores":${JSON.stringify(allScores)},"setlists":${JSON.stringify(allSetlists)},"annos":${JSON.stringify(allAnnos)},"files":[`];
   let first = true;

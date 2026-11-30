@@ -42,6 +42,7 @@ function run(store, mode, fn) {
 export const db = {
   get: (store, key) => run(store, 'readonly', (s) => s.get(key)),
   all: (store) => run(store, 'readonly', (s) => s.getAll()),
+  keys: (store) => run(store, 'readonly', (s) => s.getAllKeys()),
   put: (store, value) => run(store, 'readwrite', (s) => s.put(value)),
   del: (store, key) => run(store, 'readwrite', (s) => s.delete(key)),
   delPrefix: (store, prefix) => run(store, 'readwrite', (s) => s.delete(IDBKeyRange.bound(prefix, prefix + '￿'))),
