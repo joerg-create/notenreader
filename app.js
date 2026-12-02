@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.31.0';
+const APP_VERSION = '1.31.1';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -1752,8 +1752,8 @@ function renderLibPanel(p) {
     list.replaceChildren(...arr.slice(0, LIMIT).map((s) => h('button', { type: 'button', class: `rp-row${R.score?.id === s.id ? ' current' : ''}`, onclick: () => openInReader([s.id], 0) },
       h('div', { class: 'mini-thumb' }, s.thumb ? h('img', { src: s.thumb, alt: '' }) : null),
       h('div', { class: 'grow' }, h('div', { class: 't' }, s.title), h('div', { class: 's' }, [s.ref, s.composer, metaLine(s)].filter(Boolean).join(' · '))))),
-      arr.length > LIMIT ? h('div', { class: 'rp-more' }, `${arr.length - LIMIT} weitere, bitte Suche eingrenzen`) : null,
-      !arr.length ? h('div', { class: 'rp-more' }, 'Nichts gefunden') : null);
+      ...[arr.length > LIMIT ? h('div', { class: 'rp-more' }, `${arr.length - LIMIT} weitere, bitte Suche eingrenzen`) : null,
+      !arr.length ? h('div', { class: 'rp-more' }, 'Nichts gefunden') : null].filter(Boolean));
     seg.replaceChildren(...[['az', 'A–Z'], ['recent', 'Zuletzt gespielt']].map(([k, l]) => h('button', { type: 'button', class: sort === k ? 'on' : '', onclick: () => { sort = k; settings.panelSort = k; saveSettings(); draw(); } }, l)));
   };
   search.addEventListener('input', draw);
