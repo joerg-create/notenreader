@@ -96,6 +96,14 @@
     <div id="r-clock" aria-hidden="true" hidden></div>
     <form id="text-bar" hidden autocomplete="off"><select id="a-text-font" aria-label="Schriftart"></select><select id="a-text-size" aria-label="Schriftgröße"></select><input id="a-text-in" type="text" enterkeyhint="done" placeholder="Text eingeben, z. B. D.S. al Coda" aria-label="Text für die Noten"><button type="submit" class="btn small primary" id="a-text-ok">Auf die Noten</button></form>
     <div id="r-panel" hidden></div>
+    <div id="pen-pop" hidden>
+      <div class="pp-head"><div class="seg" id="pp-kind"><button type="button" data-k="pen">Stift</button><button type="button" data-k="hl">Marker</button></div><button type="button" class="btn small primary" id="pp-done">Fertig</button></div>
+      <canvas id="pp-preview" width="600" height="110"></canvas>
+      <div id="pp-grid"></div>
+      <label class="pp-row"><span>Stärke</span><input type="range" id="pp-w" min="0" max="100"><span id="pp-wv"></span></label>
+      <label class="pp-row"><span>Deckkraft</span><input type="range" id="pp-o" min="10" max="100"><span id="pp-ov"></span></label>
+      <div class="pp-foot"><label class="btn small pp-own"><span class="dot rainbow"></span>Eigene Farbe<input type="color" id="a-color-in" value="#1a1a1a"></label><button type="button" class="btn small" id="pp-save">Als Vorlage speichern</button></div>
+    </div>
     <div id="r-preview" hidden><canvas></canvas><span></span></div>
     <div id="ruler" hidden><div class="ruler-body"><span class="ruler-ang">0°</span></div><div class="ruler-rot" title="Drehen"></div></div>
 
@@ -130,7 +138,7 @@
         <span class="sep"></span>
         <button class="tool" data-tool="pen" aria-label="Stift" title="Stift (Farbe und Stärke frei wählbar)"><span class="ic" data-icon="pen"></span></button>
         <button class="tool" data-tool="hl" data-color="#ffd400" aria-label="Textmarker"><span class="ic" data-icon="marker"></span></button>
-        <label class="tool picker" id="a-color" title="Farbe wählen" aria-label="Farbe wählen"><span class="dot rainbow"><span class="cur"></span></span><input type="color" id="a-color-in" value="#1a1a1a"></label>
+        <button class="tool picker" id="a-color" title="Farbe, Stärke und Deckkraft" aria-label="Farbe, Stärke und Deckkraft"><span class="dot rainbow"><span class="cur"></span></span></button>
         <button class="tool" data-tool="eraser" aria-label="Radierer" title="Radierer"><span class="ic" data-icon="eraser"></span></button>
         <span class="sep"></span>
         <button class="tool" data-tool="stamp" aria-label="Musikzeichen" title="Musikzeichen"><span class="tool-glyph">&#xE1D5;</span></button>

@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.31.1';
+const APP_VERSION = '1.32.0';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -2228,10 +2228,94 @@ function buildColorBar() {
 
 // Vorlagen: gespeicherte Stifte (Werkzeug, Farbe, Stärke), Texte und Musikzeichen
 let presetEdit = false;
+
+/* Stift-Fenster: Farbraster, Stärke und Deckkraft mit Vorschau (Bedienung wie bei forScore) */
+const PEN_RANGE = { pen: [0.0008, 0.008], hl: [0.006, 0.045] };
+const DEF_OPACITY = { pen: 1, hl: 0.38 };
+function strokeWidth(t) { return settings.penW?.[t] || SIZES[t][settings.penSize - 1]; }
+function strokeOpacity(t) { const o = settings.penO?.[t]; return o == null ? DEF_OPACITY[t] : o; }
+const GRID_COLORS = (() => {
+  const out = ['#000000', '#3a3a3a', '#6b6b6b', '#9b9b9b', '#c8c8c8', '#ffffff'];
+  const hues = [0, 28, 52, 130, 205, 275];
+  for (const [s, l] of [[75, 28], [72, 45], [85, 60], [80, 78]]) {
+    for (const hh of hues) {
+      const a = s / 100 * Math.min(l, 100 - l) / 100;
+      const f = (n) => { const k = (n + hh / 30) % 12; const c = l / 100 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); return Math.round(c * 255).toString(16).padStart(2, '0'); };
+      out.push(`#${f(0)}${f(8)}${f(4)}`);
+    }
+  }
+  return out;
+})();
+function penPopKind() { return R.tool === 'hl' ? 'hl' : 'pen'; }
+function drawPenPreview() {
+  const c = $('#pp-preview'); if (!c) return;
+  const k = penPopKind(), ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillStyle = '#111'; ctx.font = 'italic 700 34px Georgia, serif'; ctx.fillText('Notenreader', 30, 68);
+  const col = k === 'hl' ? R.hlColor : R.color;
+  ctx.save();
+  ctx.strokeStyle = col; ctx.lineCap = k === 'hl' ? 'butt' : 'round'; ctx.lineJoin = 'round';
+  ctx.lineWidth = Math.max(1, strokeWidth(k) * 700);
+  ctx.globalAlpha = strokeOpacity(k);
+  if (k === 'hl' && !/^#f{6}$/i.test(col)) ctx.globalCompositeOperation = 'multiply';
+  ctx.beginPath();
+  if (k === 'hl') { ctx.moveTo(24, 58); ctx.lineTo(260, 58); } else { ctx.moveTo(300, 80); ctx.bezierCurveTo(360, 10, 420, 100, 480, 40); ctx.quadraticCurveTo(520, 10, 570, 60); }
+  ctx.stroke(); ctx.restore();
+}
+function renderPenPop() {
+  const pop = $('#pen-pop'); if (pop.hidden) return;
+  const k = penPopKind(), col = k === 'hl' ? R.hlColor : R.color;
+  for (const b of $$('#pp-kind button')) b.classList.toggle('on', b.dataset.k === k);
+  $('#pp-grid').replaceChildren(...GRID_COLORS.map((c) => h('button', { type: 'button', class: `pp-sw${c === col ? ' on' : ''}`, style: `background:${c}`, 'aria-label': c, onclick: () => setPenColor(c) })));
+  const [lo, hi] = PEN_RANGE[k];
+  $('#pp-w').value = Math.round((strokeWidth(k) - lo) / (hi - lo) * 100);
+  $('#pp-wv').textContent = `${(strokeWidth(k) * 1000).toFixed(1)}`;
+  $('#pp-o').value = Math.round(strokeOpacity(k) * 100);
+  $('#pp-ov').textContent = `${Math.round(strokeOpacity(k) * 100)} %`;
+  const ci = $('#a-color-in'); if (/^#[0-9a-f]{6}$/i.test(col)) ci.value = col;
+  drawPenPreview();
+}
+function setPenColor(c) {
+  if (R.tool === 'hl') { R.hlColor = c; settings.hlColor = c; }
+  else { if (R.tool !== 'pen') R.tool = 'pen'; R.color = c; settings.penColor = c; }
+  saveSettings(); updateToolUI(); renderPenPop();
+}
+function openPenPop() {
+  if (!['pen', 'hl'].includes(R.tool)) R.tool = 'pen';
+  const pop = $('#pen-pop');
+  pop.hidden = false;
+  const b = $('#a-color').getBoundingClientRect(), bar = $('#anno-bar').getBoundingClientRect();
+  const w = Math.min(380, innerWidth - 24);
+  pop.style.width = w + 'px';
+  pop.style.left = Math.max(12, Math.min(innerWidth - w - 12, b.left + b.width / 2 - w / 2)) + 'px';
+  pop.style.top = (bar.bottom + 8) + 'px';
+  selectItem(null); updateToolUI(); renderPenPop();
+}
+function closePenPop() { const p = $('#pen-pop'); if (p) p.hidden = true; }
+function initPenPop() {
+  $('#a-color').addEventListener('click', () => { if ($('#pen-pop').hidden) openPenPop(); else closePenPop(); });
+  $('#pp-done').addEventListener('click', closePenPop);
+  for (const b of $$('#pp-kind button')) b.addEventListener('click', () => { R.tool = b.dataset.k; updateToolUI(); renderPenPop(); });
+  $('#pp-w').addEventListener('input', () => {
+    const k = penPopKind(), [lo, hi] = PEN_RANGE[k];
+    settings.penW = { ...(settings.penW || {}), [k]: lo + (hi - lo) * (+$('#pp-w').value / 100) };
+    saveSettings(); renderPenPop(); updateToolUI();
+  });
+  $('#pp-o').addEventListener('input', () => {
+    const k = penPopKind();
+    settings.penO = { ...(settings.penO || {}), [k]: +$('#pp-o').value / 100 };
+    saveSettings(); renderPenPop();
+  });
+  $('#pp-save').addEventListener('click', () => savePreset('tool'));
+  $('#reader').addEventListener('pointerdown', (e) => { if (!$('#pen-pop').hidden && !e.target.closest('#pen-pop, #a-color, #anno-bar .tool[data-tool="pen"], #anno-bar .tool[data-tool="hl"], #dlg')) closePenPop(); }, true);
+}
 function presetActive(p) {
   if (p.k === 'text') return R.tool === 'text' && R.presetText === p.txt;
   if (p.k === 'stamp') return R.tool === 'stamp' && R.stamp === p.g;
   const col = p.k === 'hl' ? R.hlColor : R.color;
+  if (p.w && Math.abs(strokeWidth(p.k) - p.w) > 1e-6) return false;
+  if (!p.w && settings.penW?.[p.k]) return false;
   return R.tool === p.k && settings.penSize === p.s && (p.k === 'white' || col === p.c);
 }
 function applyPreset(p) {
@@ -2240,6 +2324,7 @@ function applyPreset(p) {
   else if (p.k === 'stamp') { R.tool = 'stamp'; R.stamp = p.g; }
   else {
     R.tool = p.k; settings.penSize = p.s;
+    if (p.k !== 'white') { settings.penW = { ...(settings.penW || {}), [p.k]: p.w || null }; settings.penO = { ...(settings.penO || {}), [p.k]: p.o ?? null }; }
     if (p.k === 'hl') { R.hlColor = p.c; settings.hlColor = p.c; } else if (p.k === 'pen') { R.color = p.c; settings.penColor = p.c; }
     saveSettings();
   }
@@ -2253,7 +2338,10 @@ async function savePreset(kind) {
     if (!txt) return;
     p = { k: 'text', txt };
   } else if (R.tool === 'stamp' && R.stamp) p = { k: 'stamp', g: R.stamp };
-  else if (['pen', 'hl', 'white'].includes(R.tool)) p = { k: R.tool, c: R.tool === 'hl' ? R.hlColor : R.tool === 'white' ? '#ffffff' : R.color, s: settings.penSize };
+  else if (['pen', 'hl', 'white'].includes(R.tool)) {
+    p = { k: R.tool, c: R.tool === 'hl' ? R.hlColor : R.tool === 'white' ? '#ffffff' : R.color, s: settings.penSize };
+    if (R.tool !== 'white') { if (settings.penW?.[R.tool]) p.w = settings.penW[R.tool]; if (settings.penO?.[R.tool] != null) p.o = settings.penO[R.tool]; }
+  }
   else if (R.tool === 'text' && R.presetText) return;
   else { toast('Erst einen Stift, Marker oder ein Musikzeichen wählen'); return; }
   if (list.some((q) => JSON.stringify(q) === JSON.stringify(p))) { toast('Diese Vorlage gibt es schon'); return; }
@@ -2279,7 +2367,7 @@ function isDark(c) {
 function presetIcon(p) {
   if (p.k === 'text') return h('span', { class: 'pr-text' }, p.txt);
   if (p.k === 'stamp') return h('span', { class: `pr-glyph${p.g.startsWith('hairpin') ? ' hp' : ''}` }, p.g.startsWith('hairpin') ? (p.g.endsWith('<') ? '<' : '>') : p.g);
-  const w = p.k === 'pen' ? [1.6, 2.6, 4.2][p.s - 1] : [6, 8, 10][p.s - 1];
+  const w = p.w ? Math.max(1, Math.min(p.k === 'pen' ? 6 : 12, p.w * (p.k === 'pen' ? 900 : 280))) : p.k === 'pen' ? [1.6, 2.6, 4.2][p.s - 1] : [6, 8, 10][p.s - 1];
   const svg = `<svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true"><line x1="7" y1="21" x2="21" y2="7" stroke="${p.c}" stroke-width="${w}" stroke-linecap="${p.k === 'hl' ? 'square' : 'round'}"${p.k === 'hl' ? ' stroke-opacity=".8"' : ''}/></svg>`;
   const el = h('span', { class: `pr-stroke${isDark(p.c) ? ' on-light' : ''}` });
   el.innerHTML = svg;
@@ -2605,9 +2693,9 @@ function drawStroke(ctx, s, W, H) {
   ctx.lineWidth = Math.max(1, s.w * W);
   if (s.t === 'hl') {
     // Weißer Marker deckt ab, die anderen Farben scheinen durch
-    if (/^#f{6}$/i.test(s.c)) ctx.globalAlpha = 0.92; else { ctx.globalAlpha = 0.38; ctx.globalCompositeOperation = 'multiply'; }
+    if (/^#f{6}$/i.test(s.c)) ctx.globalAlpha = s.o ?? 0.92; else { ctx.globalAlpha = s.o ?? 0.38; ctx.globalCompositeOperation = 'multiply'; }
     ctx.lineCap = 'butt';
-  }
+  } else if (s.o != null) ctx.globalAlpha = s.o;
   ctx.beginPath();
   ctx.moveTo(p[0] * W, p[1] * H);
   if (p.length === 2) ctx.lineTo(p[0] * W + 0.1, p[1] * H + 0.1);
@@ -2790,7 +2878,7 @@ function setAnnotate(on) {
   if (!on) selectItem(null);
   for (const w of $$('#pages .page')) if (w.view) paintAnnos(w.view);
   if (on) { R.annoStart = R.undo.length; R.redo.length = 0; closePanel(); showChrome(true, false); updateToolUI(); updateReaderInfo(); }
-  else { $('#stamp-bar').hidden = true; $('#retouch-bar').hidden = true; $('#color-bar').hidden = true; $('#preset-bar').hidden = true; $('#text-bar').hidden = true; $('#a-text-in').blur(); placeRuler(); if (!$('#reader').hidden) showChrome(true); }
+  else { $('#stamp-bar').hidden = true; $('#retouch-bar').hidden = true; $('#color-bar').hidden = true; $('#preset-bar').hidden = true; closePenPop(); $('#text-bar').hidden = true; $('#a-text-in').blur(); placeRuler(); if (!$('#reader').hidden) showChrome(true); }
 }
 function updateToolUI() {
   for (const b of $$('#anno-bar .tool[data-tool]')) {
@@ -2993,7 +3081,8 @@ async function onDrawDown(e) {
     return;
   }
   const t = R.tool;
-  const stroke = { t, c: t === 'hl' ? R.hlColor : R.color, w: SIZES[t][settings.penSize - 1], p: [x, y] };
+  const stroke = { t, c: t === 'hl' ? R.hlColor : R.color, w: strokeWidth(t), p: [x, y] };
+  if (strokeOpacity(t) !== DEF_OPACITY[t]) stroke.o = strokeOpacity(t);
   drawing = { view, stroke, before, id: e.pointerId };
 }
 function addItem(view, item, before) {
@@ -3563,7 +3652,9 @@ async function importBackup(file) {
   }
 }
 
+const DEFAULT_THEME = 'forscore';
 const THEMES = [
+  ['forscore', 'forScore-Stil', 'Dunkelgraue Leisten, hellblaue Symbole', ['#3a3a3c', '#4a4a4c', '#1fa8e0', '#ffffff']],
   ['classic', 'Klassisch', 'Warmes Papier, Bernstein', ['#f5f2ec', '#ffffff', '#c9821f', '#1f2a44']],
   ['blue', 'Blau', 'Kühl und ruhig', ['#eef2f8', '#ffffff', '#2f6fd0', '#16233f']],
   ['green', 'Salbei', 'Grün und natürlich', ['#eef2ec', '#ffffff', '#3f8a5a', '#1e3326']],
@@ -3582,7 +3673,7 @@ function applyNight() {
 }
 function applyTheme() {
   const d = document.documentElement;
-  d.dataset.theme = settings.theme || 'classic';
+  d.dataset.theme = settings.theme || DEFAULT_THEME;
   const a = settings.appearance || 'auto';
   const dark = a === 'dark' || (a === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
   if (dark) d.dataset.dark = ''; else delete d.dataset.dark;
@@ -3610,7 +3701,7 @@ async function openSettings(startPage) {
     h('input', { type: 'checkbox', checked: on, onchange: (e) => onChange(e.target.checked) }),
     h('span', {}, h('b', {}, title), sub ? [h('br'), h('small', { class: 'note' }, sub)] : null));
   const viewName = { auto: 'Ganze Seite', single: 'Immer eine Seite', width: 'Breite füllen' };
-  const themeName = () => (THEMES.find((t) => t[0] === (settings.theme || 'classic')) || THEMES[0])[1];
+  const themeName = () => (THEMES.find((t) => t[0] === (settings.theme || DEFAULT_THEME)) || THEMES[0])[1];
   const apName = { auto: 'automatisch hell/dunkel', light: 'hell', dark: 'dunkel' };
   const awakeName = { reading: 'beim Lesen an', always: 'immer an', off: 'geht aus' };
   const nightName = { off: 'aus', on: 'an', auto: 'wie das Gerät' };
@@ -3618,7 +3709,7 @@ async function openSettings(startPage) {
   const pages = [
     { id: 'look', icon: 'grid', title: 'Darstellung', sub: () => `${themeName()}, ${apName[settings.appearance || 'auto']}, Nachtansicht ${nightName[settings.night || 'off']}`, render: () => {
       const themeGrid = h('div', { class: 'theme-grid' }, THEMES.map(([id, name, sub, [bg, sf, ac, ink]]) => h('button', {
-        type: 'button', class: `theme-card${(settings.theme || 'classic') === id ? ' active' : ''}`,
+        type: 'button', class: `theme-card${(settings.theme || DEFAULT_THEME) === id ? ' active' : ''}`,
         onclick: (e) => { settings.theme = id; saveSettings(); applyTheme(); for (const b of themeGrid.children) b.classList.toggle('active', b === e.currentTarget); },
       },
         h('span', { class: 'theme-prev', style: `background:${bg}` },
@@ -4485,19 +4576,19 @@ function bindUI() {
   {
     const ci = $('#a-color-in');
     const sync = () => { const c = R.tool === 'hl' ? R.hlColor : R.color; if (/^#[0-9a-f]{6}$/i.test(c)) ci.value = c; };
-    $('#a-color').addEventListener('pointerdown', sync);
     ci.addEventListener('focus', sync);
     const apply = () => {
       const c = ci.value.toLowerCase();
       if (R.tool === 'hl') { R.hlColor = c; settings.hlColor = c; }
       else { if (R.tool !== 'pen') R.tool = 'pen'; R.color = c; settings.penColor = c; }
-      saveSettings(); selectItem(null); updateToolUI();
+      saveSettings(); selectItem(null); updateToolUI(); renderPenPop();
     };
     ci.addEventListener('input', apply);
     ci.addEventListener('change', apply);
   }
   initTextBar();
   initTextStyle();
+  initPenPop();
   $('#a-presets').addEventListener('click', () => { settings.showPresets = !settings.showPresets; presetEdit = false; saveSettings(); updateToolUI(); });
   if (settings.showPresets && !settings.presetsV2) { settings.showPresets = false; } settings.presetsV2 = true;
   initRuler();
@@ -4509,10 +4600,10 @@ function bindUI() {
   buildStampBar();
   document.fonts?.load(`40px ${STAMP_FONT}`).then(() => { for (const w of $$('#pages .page')) if (w.view) paintAnnos(w.view); }).catch(() => {});
   for (const b of $$('#anno-bar .tool[data-tool]')) {
-    b.addEventListener('click', () => { R.tool = b.dataset.tool; R.presetText = null; if (b.dataset.color && R.tool === 'pen') { R.color = b.dataset.color; settings.penColor = R.color; saveSettings(); } if (!['select', 'stamp', 'text', 'rect', 'link'].includes(R.tool)) selectItem(null); updateToolUI(); if (R.tool === 'text') $('#a-text-in').focus(); });
+    b.addEventListener('click', () => { const again = R.tool === b.dataset.tool && ['pen', 'hl'].includes(R.tool); R.tool = b.dataset.tool; R.presetText = null; if (again) { if ($('#pen-pop').hidden) openPenPop(); else closePenPop(); return; } if (b.dataset.color && R.tool === 'pen') { R.color = b.dataset.color; settings.penColor = R.color; saveSettings(); } if (!['select', 'stamp', 'text', 'rect', 'link'].includes(R.tool)) selectItem(null); updateToolUI(); if (R.tool === 'text') $('#a-text-in').focus(); });
   }
   for (const b of $$('#anno-bar .tool[data-size]')) {
-    b.addEventListener('click', () => { settings.penSize = +b.dataset.size; saveSettings(); updateToolUI(); });
+    b.addEventListener('click', () => { settings.penSize = +b.dataset.size; if (settings.penW) settings.penW = { ...settings.penW, [R.tool === 'hl' ? 'hl' : 'pen']: null }; saveSettings(); updateToolUI(); renderPenPop(); });
   }
   const slider = $('#r-slider');
   slider.addEventListener('input', () => { $('#r-page').textContent = `${slider.value} / ${slider.max}`; showChrome(true); showSliderPreview(+slider.value); });
