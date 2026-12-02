@@ -95,10 +95,14 @@
     <div id="edge-flash" aria-hidden="true"></div>
     <div id="r-clock" aria-hidden="true" hidden></div>
     <form id="text-bar" hidden autocomplete="off"><select id="a-text-font" aria-label="Schriftart"></select><select id="a-text-size" aria-label="Schriftgröße"></select><input id="a-text-in" type="text" enterkeyhint="done" placeholder="Text eingeben, z. B. D.S. al Coda" aria-label="Text für die Noten"><button type="submit" class="btn small primary" id="a-text-ok">Auf die Noten</button></form>
+    <div id="r-panel" hidden></div>
+    <div id="r-preview" hidden><canvas></canvas><span></span></div>
     <div id="ruler" hidden><div class="ruler-body"><span class="ruler-ang">0°</span></div><div class="ruler-rot" title="Drehen"></div></div>
 
     <div id="reader-top" class="rbar">
-      <button class="btn icon" id="r-back" aria-label="Zurück zur Bibliothek"><span class="ic" data-icon="back"></span></button>
+      <button class="btn icon" id="r-back" aria-label="Übersicht" title="Übersicht (Bibliothek, Eingang, Einstellungen)"><span class="ic" data-icon="grid"></span></button>
+      <button class="btn icon" id="r-lib" aria-label="Noten" title="Noten"><span class="ic" data-icon="rows"></span></button>
+      <button class="btn icon" id="r-sets" aria-label="Setlists" title="Setlists"><span class="ic" data-icon="list"></span></button>
       <div class="r-title">
         <div id="r-title"></div>
         <div id="r-sub"></div>
@@ -115,6 +119,11 @@
     </div>
 
     <div id="anno-bar" class="rbar" hidden>
+      <div class="anno-head">
+        <button class="btn small" id="a-cancel">Abbrechen</button>
+        <div class="anno-nav"><button class="btn icon" id="a-prev" aria-label="Vorige Seite"><span class="ic" data-icon="back"></span></button><span id="a-page"></span><button class="btn icon" id="a-next" aria-label="Nächste Seite"><span class="ic" data-icon="chev"></span></button></div>
+        <button class="btn small primary" id="a-done">Fertig</button>
+      </div>
       <div class="tools">
         <span id="preset-inline"></span>
         <button class="tool" id="a-presets" aria-label="Vorlagen bearbeiten" title="Vorlagen speichern oder entfernen"><span class="ic" data-icon="star"></span></button>
@@ -137,9 +146,9 @@
         <button class="tool" data-size="3" aria-label="Dick"><span class="sz s3"></span></button>
         <span class="sep"></span>
         <button class="tool" id="a-undo" aria-label="Rückgängig"><span class="ic" data-icon="undo"></span></button>
+        <button class="tool" id="a-redo" aria-label="Wiederholen"><span class="ic" data-icon="redo"></span></button>
         <button class="tool" id="a-clear" aria-label="Seite leeren"><span class="ic" data-icon="trash"></span></button>
       </div>
-      <button class="btn small primary" id="a-done">Fertig</button>
       <div id="preset-bar" hidden></div>
       <div id="color-bar" hidden></div>
       <div id="stamp-bar" hidden></div>

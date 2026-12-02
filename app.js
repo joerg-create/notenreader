@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.30.0';
+const APP_VERSION = '1.31.0';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -51,6 +51,7 @@ const ICONS = {
   marker: '<path d="M9 11l-6 6v3h9l3-3"/><path d="M22 12l-4.6 4.6a2 2 0 01-2.8 0l-5.2-5.2a2 2 0 010-2.8L14 4"/>',
   eraser: '<path d="M20 20H9L4 15a2 2 0 010-2.8L13.2 3a2 2 0 012.8 0l4 4a2 2 0 010 2.8L11 19"/><path d="M8 10l6 6"/>',
   undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/>',
+  redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 000 11H13"/>',
   camera: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V9a1 1 0 011-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
   image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-9 9"/>',
   ruler: '<rect x="2.5" y="8" width="19" height="8" rx="1.5"/><path d="M6 8v3M9.5 8v4M13 8v3M16.5 8v4"/>',
@@ -1260,7 +1261,7 @@ function playSetlist(sl, index) {
 const R = {
   queue: [], qi: 0, setlist: null, score: null, doc: null, page: 1,
   cache: new Map(), crops: new Map(), annos: new Map(), annoImgs: new Map(), renderToken: 0,
-  annotate: false, tool: 'pen', color: settings.penColor || '#1a1a1a', hlColor: settings.hlColor || '#ffd400', undo: [], sawPen: false, sel: null, stamp: '\uE522',
+  annotate: false, tool: 'pen', color: settings.penColor || '#1a1a1a', hlColor: settings.hlColor || '#ffd400', undo: [], redo: [], sawPen: false, sel: null, stamp: '\uE522',
   chromeTimer: null, wakeLock: null,
 };
 
@@ -1691,8 +1692,114 @@ async function loadScore(id, page) {
   else R.page = Math.min(Math.max(1, page || s.lastPage || 1), n);
   s.opened = Date.now();
   db.put('scores', s);
+  settings.last = { id, sl: R.setlist?.id || null, qi: R.qi }; saveSettings();
   await renderSpread();
 }
+
+
+/* ---------- Noten und Setlists direkt aus der Leseansicht (wie bei forScore) ---------- */
+function pushUndo(u) { R.undo.push(u); R.redo.length = 0; }
+async function redoAnno() {
+  const u = R.redo.pop();
+  if (!u) { toast('Nichts zu wiederholen'); return; }
+  selectItem(null);
+  R.undo.push({ n: u.n, strokes: (R.annos.get(u.n) || []).slice(), img: R.annoImgs.get(u.n) || null });
+  R.annos.set(u.n, u.strokes);
+  if ('img' in u) { if (u.img) R.annoImgs.set(u.n, u.img); else R.annoImgs.delete(u.n); }
+  saveAnnos(u.n);
+  redrawVisible(u.n);
+}
+async function cancelAnnotate() {
+  const changes = R.undo.length - (R.annoStart || 0);
+  if (changes > 0) {
+    if (!await confirmDialog('Änderungen verwerfen?', 'Alles, was du seit dem Öffnen des Anmerkens gezeichnet hast, wird entfernt.', 'Verwerfen')) return;
+    while (R.undo.length > (R.annoStart || 0)) await undoAnno();
+  }
+  R.redo.length = 0;
+  setAnnotate(false);
+}
+async function openInReader(queue, qi = 0, opts = {}) {
+  closePanel();
+  if ($('#reader').hidden) return openReader(queue, qi, opts);
+  hideJumpBack();
+  setAnnotate(false);
+  R.queue = queue; R.qi = qi; R.setlist = opts.setlist || null;
+  await loadScore(queue[qi], opts.fromStart ? 1 : null);
+}
+let panelKind = null;
+function closePanel() { const p = $('#r-panel'); if (p) { p.hidden = true; p.replaceChildren(); } panelKind = null; $('#r-lib')?.classList.remove('active'); $('#r-sets')?.classList.remove('active'); }
+function togglePanel(kind) {
+  if (panelKind === kind) { closePanel(); return; }
+  closePanel();
+  panelKind = kind;
+  $(kind === 'lib' ? '#r-lib' : '#r-sets').classList.add('active');
+  const p = $('#r-panel');
+  p.hidden = false;
+  showChrome(true, false);
+  if (kind === 'lib') renderLibPanel(p); else renderSetPanel(p, null);
+}
+function renderLibPanel(p) {
+  const search = h('input', { type: 'search', placeholder: 'Titel, Komponist, ID …', autocomplete: 'off', 'aria-label': 'Noten suchen' });
+  let sort = settings.panelSort || 'az';
+  const list = h('div', { class: 'rp-list' });
+  const seg = h('div', { class: 'seg' });
+  const draw = () => {
+    const q = search.value.trim().toLowerCase();
+    let arr = scores.filter((s) => matchesQuery(s, q));
+    if (sort === 'recent') arr = arr.filter((s) => s.opened).sort((a, b) => b.opened - a.opened);
+    else arr.sort((a, b) => collator.compare(a.title, b.title));
+    const LIMIT = 200;
+    list.replaceChildren(...arr.slice(0, LIMIT).map((s) => h('button', { type: 'button', class: `rp-row${R.score?.id === s.id ? ' current' : ''}`, onclick: () => openInReader([s.id], 0) },
+      h('div', { class: 'mini-thumb' }, s.thumb ? h('img', { src: s.thumb, alt: '' }) : null),
+      h('div', { class: 'grow' }, h('div', { class: 't' }, s.title), h('div', { class: 's' }, [s.ref, s.composer, metaLine(s)].filter(Boolean).join(' · '))))),
+      arr.length > LIMIT ? h('div', { class: 'rp-more' }, `${arr.length - LIMIT} weitere, bitte Suche eingrenzen`) : null,
+      !arr.length ? h('div', { class: 'rp-more' }, 'Nichts gefunden') : null);
+    seg.replaceChildren(...[['az', 'A–Z'], ['recent', 'Zuletzt gespielt']].map(([k, l]) => h('button', { type: 'button', class: sort === k ? 'on' : '', onclick: () => { sort = k; settings.panelSort = k; saveSettings(); draw(); } }, l)));
+  };
+  search.addEventListener('input', draw);
+  draw();
+  p.replaceChildren(h('div', { class: 'rp-head' }, h('div', { class: 'rp-title' }, `Noten (${scores.length})`), seg), h('div', { class: 'rp-search' }, search), list);
+}
+function renderSetPanel(p, sl) {
+  if (!sl) {
+    const sorted = setlists.slice().sort((a, b) => collator.compare(a.name, b.name));
+    p.replaceChildren(h('div', { class: 'rp-head' }, h('div', { class: 'rp-title' }, 'Setlists'),
+      h('button', { type: 'button', class: 'btn small', onclick: () => { closeReader(); state.tab = 'setlists'; setTimeout(() => { $('.tabs button[data-tab=setlists]')?.click(); newSetlist(); }, 50); } }, icon('plus'), 'Neu')),
+      h('div', { class: 'rp-list' }, sorted.length ? sorted.map((x) => h('button', { type: 'button', class: `rp-row${R.setlist?.id === x.id ? ' current' : ''}`, onclick: () => renderSetPanel(p, x) },
+        h('div', { class: 'grow' }, h('div', { class: 't' }, x.name), h('div', { class: 's' }, `${x.items.length} ${x.items.length === 1 ? 'Stück' : 'Stücke'}`)), icon('chev')))
+        : h('div', { class: 'rp-more' }, 'Noch keine Setlists')));
+    return;
+  }
+  const ids = sl.items.filter((id) => scoreById(id));
+  p.replaceChildren(h('div', { class: 'rp-head' },
+    h('button', { type: 'button', class: 'btn small', onclick: () => renderSetPanel(p, null) }, icon('back'), 'Setlists'),
+    h('div', { class: 'rp-title' }, sl.name),
+    h('button', { type: 'button', class: 'btn small primary', disabled: !ids.length, onclick: () => openInReader(ids, 0, { setlist: sl, fromStart: true }) }, icon('play'), 'Spielen')),
+    h('div', { class: 'rp-list' }, ids.map((id, i) => { const s = scoreById(id); return h('button', { type: 'button', class: `rp-row${R.setlist?.id === sl.id && R.qi === i ? ' current' : ''}`, onclick: () => openInReader(ids, i, { setlist: sl, fromStart: true }) },
+      h('span', { class: 'num' }, i + 1), h('div', { class: 'grow' }, h('div', { class: 't' }, s.title), h('div', { class: 's' }, [s.ref, s.composer].filter(Boolean).join(' · ')))); })));
+}
+// Seitenvorschau beim Ziehen des Schiebereglers
+let previewTok = 0;
+async function showSliderPreview(pg) {
+  const box = $('#r-preview'), sl = $('#r-slider');
+  if (!R.doc || !box) return;
+  const tok = ++previewTok;
+  const r = sl.getBoundingClientRect(), max = +sl.max || 1;
+  const x = r.left + (max > 1 ? (pg - 1) / (max - 1) : 0) * r.width;
+  box.hidden = false;
+  box.style.left = Math.min(innerWidth - 80, Math.max(80, x)) + 'px';
+  box.querySelector('span').textContent = `Seite ${pg}`;
+  try {
+    const page = await R.doc.getPage(pg);
+    if (tok !== previewTok) return;
+    const vp0 = page.getViewport({ scale: 1 });
+    const vp = page.getViewport({ scale: 130 / vp0.width });
+    const c = box.querySelector('canvas');
+    c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+    await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+  } catch { /* egal */ }
+}
+function hideSliderPreview() { previewTok++; const b = $('#r-preview'); if (b) b.hidden = true; }
 
 function hideJumpBack() { R.jumpBack = null; const b = $('#jump-back'); if (b) b.hidden = true; }
 function closeReader() {
@@ -1703,6 +1810,8 @@ function closeReader() {
 }
 function doCloseReader() {
   if ($('#reader').hidden) return;
+  closePanel(); hideSliderPreview();
+  settings.last = null; saveSettings();
   setAnnotate(false);
   closeDoc();
   exitFullscreen();
@@ -1726,6 +1835,7 @@ function updateReaderInfo() {
   const n = R.doc?.numPages || s.pages;
   const two = isTwoUp() && R.page < n;
   $('#r-page').textContent = two ? `${R.page}–${R.page + 1} / ${n}` : `${R.page} / ${n}`;
+  const ap = $('#a-page'); if (ap) ap.textContent = two ? `Seite ${R.page}–${R.page + 1} von ${n}` : `Seite ${R.page} von ${n}`;
   const slider = $('#r-slider');
   slider.max = n; slider.value = R.page; slider.disabled = n < 2;
   const nav = $('#setlist-nav');
@@ -2220,7 +2330,7 @@ function initTextStyle() {
     if (sel && sel.item.t === 'text') {
       const before = snapshot(sel.n);
       sel.item.f = fs.value; sel.item.s = +ss.value;
-      R.undo.push({ n: sel.n, strokes: before }); saveAnnos(sel.n);
+      pushUndo({ n: sel.n, strokes: before }); saveAnnos(sel.n);
       const v = viewOfPage(sel.n); if (v) paintAnnos(v);
     }
   };
@@ -2679,7 +2789,7 @@ function setAnnotate(on) {
   $('#r-annotate').classList.toggle('active', on);
   if (!on) selectItem(null);
   for (const w of $$('#pages .page')) if (w.view) paintAnnos(w.view);
-  if (on) { showChrome(true, false); updateToolUI(); }
+  if (on) { R.annoStart = R.undo.length; R.redo.length = 0; closePanel(); showChrome(true, false); updateToolUI(); updateReaderInfo(); }
   else { $('#stamp-bar').hidden = true; $('#retouch-bar').hidden = true; $('#color-bar').hidden = true; $('#preset-bar').hidden = true; $('#text-bar').hidden = true; $('#a-text-in').blur(); placeRuler(); if (!$('#reader').hidden) showChrome(true); }
 }
 function updateToolUI() {
@@ -2772,7 +2882,7 @@ function deleteSelected() {
   if (!R.sel) return;
   const { n, item } = R.sel;
   const list = R.annos.get(n) || [];
-  R.undo.push({ n, strokes: structuredClone(list) });
+  pushUndo({ n, strokes: structuredClone(list) });
   R.annos.set(n, list.filter((x) => x !== item));
   saveAnnos(n);
   selectItem(null);
@@ -2813,7 +2923,7 @@ async function onDrawDown(e) {
       if (hit.t === 'link' && R.sel?.item === hit) {
         // zweites Antippen: Ziel ändern
         const before = snapshot(view.n);
-        if (await askLink(hit)) { R.undo.push({ n: view.n, strokes: before }); saveAnnos(view.n); paintAnnos(view); }
+        if (await askLink(hit)) { pushUndo({ n: view.n, strokes: before }); saveAnnos(view.n); paintAnnos(view); }
         return;
       }
       selectItem({ n: view.n, item: hit });
@@ -2890,7 +3000,7 @@ function addItem(view, item, before) {
   const list = R.annos.get(view.n) || [];
   list.push(item);
   R.annos.set(view.n, list);
-  R.undo.push({ n: view.n, strokes: before });
+  pushUndo({ n: view.n, strokes: before });
   saveAnnos(view.n);
   // Linien, Notensysteme und Lasso nicht automatisch auswählen: man zeichnet meist mehrere hintereinander
   if (!['line', 'staff', 'poly'].includes(item.t)) { R.sel = { n: view.n, item }; $('#a-delete').hidden = false; }
@@ -3000,7 +3110,7 @@ function onDrawUp(e) {
   drawing = null;
   if (d.mode === 'move' || d.mode === 'resize') {
     if (d.item.t === 'stamp' && d.mode === 'resize') { settings.stampSize = d.item.s; saveSettings(); }
-    if (d.changed) { if (d.before) R.undo.push({ n: d.view.n, strokes: d.before }); saveAnnos(d.view.n); }
+    if (d.changed) { if (d.before) pushUndo({ n: d.view.n, strokes: d.before }); saveAnnos(d.view.n); }
     paintAnnos(d.view);
     return;
   }
@@ -3038,13 +3148,13 @@ function onDrawUp(e) {
     return;
   }
   if (d.erase) {
-    if (d.changed) { R.undo.push({ n: d.view.n, strokes: d.before }); saveAnnos(d.view.n); }
+    if (d.changed) { pushUndo({ n: d.view.n, strokes: d.before }); saveAnnos(d.view.n); }
     return;
   }
   const list = R.annos.get(d.view.n) || [];
   list.push(d.stroke);
   R.annos.set(d.view.n, list);
-  R.undo.push({ n: d.view.n, strokes: d.before });
+  pushUndo({ n: d.view.n, strokes: d.before });
   saveAnnos(d.view.n);
   drawAnnos(d.view);
 }
@@ -3057,6 +3167,7 @@ async function undoAnno() {
   const u = R.undo.pop();
   if (!u) { toast('Nichts rückgängig zu machen'); return; }
   selectItem(null);
+  R.redo.push({ n: u.n, strokes: (R.annos.get(u.n) || []).slice(), img: R.annoImgs.get(u.n) || null });
   R.annos.set(u.n, u.strokes);
   if ('img' in u) { if (u.img) R.annoImgs.set(u.n, u.img); else R.annoImgs.delete(u.n); }
   saveAnnos(u.n);
@@ -3068,7 +3179,7 @@ async function clearPageAnnos() {
   for (const n of visible) {
     const s = R.annos.get(n) || [];
     const img = R.annoImgs.get(n) || null;
-    if (s.length || img) { selectItem(null); R.undo.push({ n, strokes: s.slice(), img }); R.annos.set(n, []); R.annoImgs.delete(n); saveAnnos(n); redrawVisible(n); any = true; }
+    if (s.length || img) { selectItem(null); pushUndo({ n, strokes: s.slice(), img }); R.annos.set(n, []); R.annoImgs.delete(n); saveAnnos(n); redrawVisible(n); any = true; }
   }
   toast(any ? 'Anmerkungen entfernt (Rückgängig möglich)' : 'Keine Anmerkungen auf dieser Seite');
 }
@@ -3542,6 +3653,7 @@ async function openSettings(startPage) {
       h('div', { 'data-settings-slot': 'lesen' }),
       h('div', { class: 'section-title' }, 'Bildschirm'),
       check(settings.fullscreen !== false, 'Vollbild beim Lesen', 'Blendet auf dem iPad Uhrzeit und Statusleiste aus.', (on) => { settings.fullscreen = on; saveSettings(); }),
+      check(settings.resume !== false, 'Beim Start im letzten Stück', 'Die App öffnet sich gleich mit den Noten, die zuletzt offen waren.', (on) => { settings.resume = on; saveSettings(); }),
       check(settings.clock !== false, 'Uhrzeit beim Lesen zeigen', 'Kleine Uhr ganz oben in der Mitte.', (on) => { settings.clock = on; saveSettings(); updateClock(); }),
       radios('sawake', [
         ['reading', 'Beim Lesen anlassen', 'Solange Noten offen sind, geht der Bildschirm nicht aus.'],
@@ -4360,6 +4472,13 @@ function bindUI() {
   $('#btn-ueben').addEventListener('click', () => practice.toggleUeben());
   $('#a-done').addEventListener('click', () => setAnnotate(false));
   $('#a-undo').addEventListener('click', undoAnno);
+  $('#a-redo').addEventListener('click', redoAnno);
+  $('#a-cancel').addEventListener('click', cancelAnnotate);
+  $('#a-prev').addEventListener('click', () => goPrev());
+  $('#a-next').addEventListener('click', () => goNext());
+  $('#r-lib').addEventListener('click', () => togglePanel('lib'));
+  $('#r-sets').addEventListener('click', () => togglePanel('sets'));
+  $('#reader').addEventListener('pointerdown', (e) => { if (panelKind && !e.target.closest('#r-panel, #r-lib, #r-sets, #dlg')) closePanel(); }, true);
   $('#a-clear').addEventListener('click', clearPageAnnos);
   $('#a-delete').addEventListener('click', deleteSelected);
   $('#a-ruler').addEventListener('click', () => toggleRuler());
@@ -4396,8 +4515,10 @@ function bindUI() {
     b.addEventListener('click', () => { settings.penSize = +b.dataset.size; saveSettings(); updateToolUI(); });
   }
   const slider = $('#r-slider');
-  slider.addEventListener('input', () => { $('#r-page').textContent = `${slider.value} / ${slider.max}`; showChrome(true); });
+  slider.addEventListener('input', () => { $('#r-page').textContent = `${slider.value} / ${slider.max}`; showChrome(true); showSliderPreview(+slider.value); });
+  slider.addEventListener('pointerup', hideSliderPreview);
   slider.addEventListener('change', () => {
+    hideSliderPreview();
     let p = +slider.value;
     if (isTwoUp() && p % 2 === 0) p -= 1;
     R.page = Math.max(1, p); renderSpread();
@@ -4427,6 +4548,14 @@ async function main() {
   }
   markReady(true);
   renderLibrary();
+  // Wie forScore: beim Start gleich im zuletzt gespielten Stück
+  const last = settings.last;
+  if (settings.resume !== false && last && scoreById(last.id)) {
+    const sl = last.sl && setlists.find((x) => x.id === last.sl);
+    const ids = sl ? sl.items.filter((x) => scoreById(x)) : [];
+    const qi = sl ? ids.indexOf(last.id) : -1;
+    if (sl && qi >= 0) openReader(ids, qi, { setlist: sl }); else openReader([last.id], 0);
+  }
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     const hadController = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Service Worker:', e));
