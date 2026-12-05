@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.35.0';
+const APP_VERSION = '1.35.1';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -2315,8 +2315,15 @@ function placeAnnoBar() {
   if (t < 30) t = 0;
   bar.style.top = t + 'px';
   bar.classList.toggle('floating', t > 0);
+  toolsFade();
+}
+// rechts ausblenden, wenn die Werkzeugzeile breiter ist als der Platz (wischen zeigt den Rest)
+function toolsFade() {
+  const t = $('#anno-bar .tools'); if (!t) return;
+  t.classList.toggle('more', t.scrollLeft + t.clientWidth < t.scrollWidth - 4);
 }
 function initAnnoBarDrag() {
+  $('#anno-bar .tools')?.addEventListener('scroll', toolsFade, { passive: true });
   let lastTap = 0;
   for (const g of $$('#anno-bar .ab-grip')) {
     g.addEventListener('pointerdown', (e) => {
@@ -2426,7 +2433,8 @@ function presetIcon(p) {
   if (p.k === 'stamp') return h('span', { class: `pr-glyph${p.g.startsWith('hairpin') ? ' hp' : ''}` }, p.g.startsWith('hairpin') ? (p.g.endsWith('<') ? '<' : '>') : p.g);
   const w = p.w ? Math.max(1, Math.min(p.k === 'pen' ? 6 : 12, p.w * (p.k === 'pen' ? 900 : 280))) : p.k === 'pen' ? [1.6, 2.6, 4.2][p.s - 1] : [6, 8, 10][p.s - 1];
   const svg = `<svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true"><line x1="7" y1="21" x2="21" y2="7" stroke="${p.c}" stroke-width="${w}" stroke-linecap="${p.k === 'hl' ? 'square' : 'round'}"${p.k === 'hl' ? ' stroke-opacity=".8"' : ''}/></svg>`;
-  const el = h('span', { class: `pr-stroke${isDark(p.c) ? ' on-light' : ''}` });
+  const lum = /^#[0-9a-f]{6}$/i.test(p.c || '') ? (0.299 * parseInt(p.c.slice(1, 3), 16) + 0.587 * parseInt(p.c.slice(3, 5), 16) + 0.114 * parseInt(p.c.slice(5, 7), 16)) : 0;
+  const el = h('span', { class: `pr-stroke${isDark(p.c) ? ' on-light' : ''}${lum > 225 ? ' on-dark' : ''}` });
   el.innerHTML = svg;
   return el;
 }

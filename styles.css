@@ -971,3 +971,6 @@ body.scanning { overflow: hidden; }
 #reader #pen-pop .btn:not(.primary) { background: rgba(255,255,255,.7); color: #1c1c1e; border-color: rgba(0,0,0,.1); }
 #reader #text-bar { background: rgba(250,250,252,.72); box-shadow: 0 -1px 0 rgba(0,0,0,.1); }
 #reader #text-bar input, #reader #text-bar select { border-color: rgba(0,0,0,.15); background: rgba(255,255,255,.9); color: #1c1c1e; }
+#reader #anno-bar .pr-stroke.on-dark { background: #6c6c70; }
+#anno-bar .pr-stroke.on-dark { background: #6c6c70; }
+#anno-bar .tools.more { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); }
