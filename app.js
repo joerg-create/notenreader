@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.32.0';
+const APP_VERSION = '1.32.1';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -1115,10 +1115,18 @@ async function newSetlist() {
 function setlistDetail(sl) {
   const save = () => db.put('setlists', sl);
   const nameInput = h('input', { value: sl.name, 'aria-label': 'Name der Setlist', onchange: () => { sl.name = nameInput.value.trim() || sl.name; save(); } });
+  const lr = state.lastRead;
+  let curIdx = -1;
+  if (lr && lr.sl === sl.id) {
+    // Position in der Setlist (fehlende Stücke zählen beim Spielen nicht mit)
+    const live = sl.items.map((id, i) => [id, i]).filter(([id]) => scoreById(id));
+    curIdx = live[lr.qi]?.[0] === lr.id ? live[lr.qi][1] : sl.items.indexOf(lr.id);
+  } else if (lr) curIdx = sl.items.indexOf(lr.id);
+  if (curIdx >= 0) setTimeout(() => document.querySelector('#view-setlists .row.current')?.scrollIntoView({ block: 'center' }), 0);
   const items = sl.items.map((id, i) => {
     const s = scoreById(id);
     if (!s) return null;
-    return h('div', { class: 'row', 'data-i': i },
+    return h('div', { class: `row${i === curIdx ? ' current' : ''}`, 'data-i': i },
       h('span', { class: 'sl-grip', 'aria-label': 'Ziehen zum Verschieben', title: 'Ziehen zum Verschieben', onpointerdown: (e) => startDrag(e) }, icon('grip')),
       h('span', { class: 'num' }, i + 1),
       h('div', { class: 'mini-thumb' }, s.thumb ? h('img', { src: s.thumb, alt: '' }) : null),
@@ -1810,6 +1818,9 @@ function closeReader() {
 }
 function doCloseReader() {
   if ($('#reader').hidden) return;
+  // zuletzt gelesenes Stück merken, damit es in der Setlist markiert ist
+  state.lastRead = R.score ? { id: R.score.id, sl: R.setlist?.id || null, qi: R.qi } : null;
+  if (R.setlist && state.tab === 'setlists' && setlists.some((x) => x.id === R.setlist.id)) state.openSetlist = R.setlist.id;
   closePanel(); hideSliderPreview();
   settings.last = null; saveSettings();
   setAnnotate(false);
@@ -2068,7 +2079,7 @@ let clockTimer = 0;
 function updateClock() {
   const el = $('#r-clock');
   if (!el) return;
-  const on = settings.clock !== false && !$('#reader').hidden;
+  const on = false; // 1.32.1: Jörg will keine eigene Uhr mehr, die iOS-Statusleiste zeigt die Uhrzeit
   el.hidden = !on;
   clearTimeout(clockTimer);
   if (!on) return;
@@ -3745,7 +3756,6 @@ async function openSettings(startPage) {
       h('div', { class: 'section-title' }, 'Bildschirm'),
       check(settings.fullscreen !== false, 'Vollbild beim Lesen', 'Blendet auf dem iPad Uhrzeit und Statusleiste aus.', (on) => { settings.fullscreen = on; saveSettings(); }),
       check(settings.resume !== false, 'Beim Start im letzten Stück', 'Die App öffnet sich gleich mit den Noten, die zuletzt offen waren.', (on) => { settings.resume = on; saveSettings(); }),
-      check(settings.clock !== false, 'Uhrzeit beim Lesen zeigen', 'Kleine Uhr ganz oben in der Mitte.', (on) => { settings.clock = on; saveSettings(); updateClock(); }),
       radios('sawake', [
         ['reading', 'Beim Lesen anlassen', 'Solange Noten offen sind, geht der Bildschirm nicht aus.'],
         ['always', 'Immer anlassen', 'Auch in der Übersicht.'],

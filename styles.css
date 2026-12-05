@@ -899,3 +899,6 @@ body.scanning { overflow: hidden; }
 :root[data-theme=forscore] #practice .btn.primary, :root[data-theme=forscore] #crop-ed .btn.primary, :root[data-theme=forscore] #scan .btn.primary { color: #fff; }
 :root[data-theme=forscore] #stamp-bar .stamp.active { box-shadow: 0 0 0 2px rgba(31, 168, 224, .35); }
 :root[data-theme=forscore] #pen-pop, :root[data-theme=forscore] #r-panel { border: 1px solid rgba(0,0,0,.4); }
+
+/* 1.32.1: zuletzt gelesenes Stück in der Setlist markieren */
+.list .row.current { background: color-mix(in srgb, var(--accent) 24%, var(--surface)); box-shadow: inset 4px 0 0 var(--accent); }
