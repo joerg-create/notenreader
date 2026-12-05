@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.35.4';
+const APP_VERSION = '1.35.5';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -3249,8 +3249,18 @@ function onDrawMove(e) {
     paintAnnos(view, d.item);
     return;
   }
-  const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
-  for (const ev of (events.length ? events : [e])) {
+  // Zwischenpunkte (coalesced events). WebKit liefert sie teils in einem verschobenen Koordinatensystem,
+  // dann springt jeder zweite Punkt und der Strich wird zum Kamm (1.35.5). Deshalb an das echte Ereignis angleichen
+  // und bei großen Sprüngen ganz verwerfen.
+  let events = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+  if (!events.length) events = [e];
+  else {
+    const last = events[events.length - 1];
+    const ox = e.clientX - last.clientX, oy = e.clientY - last.clientY;
+    if (Math.abs(ox) > 40 || Math.abs(oy) > 40) events = [e];
+    else if (ox || oy) events = events.map((ev) => ({ clientX: ev.clientX + ox, clientY: ev.clientY + oy }));
+  }
+  for (const ev of events) {
     const [px, py] = pagePoint(view, rulerEdge != null && d.stroke ? rulerProject(ev, rulerEdge) : ev);
     if (d.erase) { if (eraseAt(view, px, py)) d.changed = true; continue; }
     const p = d.stroke.p;
