@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.35.6';
+const APP_VERSION = '1.36.0';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -3623,6 +3623,110 @@ async function exportPdfZip() {
     toast('Export ging nicht: ' + (e.message || e), 6000);
   } finally { zipBusy = false; }
 }
+
+/* NAS-Sicherung (1.36): Die App schreibt in einen Ordner, den Jörg einmal in der Dateien-App wählt (z. B. SMB-Freigabe
+   smb://192.168.0.3/joerg/Notenreader). Abgleich bleibt iCloud.
+   Vertrag mit der App (wie die Datei-Brücke, Antwort per window.__nativeFiles.resolve):
+   nasCaps → {ok:true, folder: Name|null} · nasPick → {folder: Name|null} · nasStat {path} → {exists, size} ·
+   nasBegin {path, mime} → {token}, danach fileChunk/fileFinish/fileAbort mit diesem token (schreibt atomar) ·
+   nasList {dir} → {names: [...]} · nasDelete {path} → {}
+   Ablage im Ordner: pdf/<id>.pdf (nur neue oder geänderte) und stand/Notenreader-Stand-JJJJ-MM-TT_HHMM.json (ohne PDFs, ohne Vorschaubilder),
+   die letzten NAS_KEEP Stände bleiben. */
+const NAS_KEEP = 14;
+async function nasCaps() {
+  if (!nfBridge) return null;
+  try { return await Promise.race([nfCall('nasCaps'), new Promise((r) => setTimeout(() => r(null), 1500))]); } catch { return null; }
+}
+function sinkFor(token) {
+  let buf = '';
+  const flush = async () => { if (buf) { const text = buf; buf = ''; await nfCall('fileChunk', { token, text }); } };
+  return {
+    async text(str) { for (let o = 0; o < str.length; o += 1_000_000) { buf += str.slice(o, o + 1_000_000); if (buf.length >= 1_000_000) await flush(); } },
+    async blob(b) { await flush(); const CH = 3 * 1024 * 1024; for (let o = 0; o < b.size; o += CH) await nfCall('fileChunk', { token, b64: await blobToBase64(b.slice(o, o + CH)) }); },
+    async finish() { await flush(); await nfCall('fileFinish', { token }); },
+    abort() { nfCall('fileAbort', { token }).catch(() => {}); },
+  };
+}
+let nasBusy = false;
+async function nasBackup({ quiet = false } = {}) {
+  if (nasBusy) { if (!quiet) toast('NAS-Sicherung läuft schon …', 2000); return false; }
+  const caps = await nasCaps();
+  if (!caps?.folder) { if (!quiet) toast('Bitte zuerst den NAS-Ordner wählen (Einstellungen → Abgleich und Sicherung)', 5000); return false; }
+  nasBusy = true;
+  let sink = null;
+  try {
+    if (!quiet) toast('NAS-Sicherung läuft …', 60000);
+    const ids = await db.keys('scores');
+    let neu = 0, n = 0;
+    for (const id of ids) {
+      const f = await db.get('files', id);
+      if (!f?.data) continue;
+      const path = `pdf/${id}.pdf`, size = f.data.byteLength ?? f.data.size;
+      const st = await nfCall('nasStat', { path });
+      if (!st?.exists || st.size !== size) {
+        const { token } = await nfCall('nasBegin', { path, mime: 'application/pdf' });
+        sink = sinkFor(token); await sink.blob(new Blob([f.data])); await sink.finish(); sink = null; neu++;
+      }
+      if (!quiet && ++n % 50 === 0) toast(`NAS-Sicherung … ${n} von ${ids.length}`, 60000);
+    }
+    const d = new Date(), pad = (x) => String(x).padStart(2, '0');
+    const name = `stand/Notenreader-Stand-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}.json`;
+    const { token } = await nfCall('nasBegin', { path: name, mime: 'application/json' });
+    sink = sinkFor(token);
+    await sink.text(`{"app":"Notenreader","format":"nas-1","exported":${JSON.stringify(d.toISOString())},"pdfDir":"pdf","scores":[`);
+    let c = 0;
+    for (const id of ids) { const s = await db.get('scores', id); if (!s) continue; const { thumb, ...rest } = s; await sink.text((c++ ? ',' : '') + JSON.stringify(rest)); }
+    await sink.text(`],"setlists":${JSON.stringify(await db.all('setlists'))},"annos":[`);
+    const akeys = await db.keys('annos'); c = 0;
+    for (const k of akeys) { const a = await db.get('annos', k); if (a) await sink.text((c++ ? ',' : '') + JSON.stringify(a)); }
+    await sink.text(']}');
+    await sink.finish(); sink = null;
+    // alte Stände aufräumen
+    try {
+      const { names = [] } = await nfCall('nasList', { dir: 'stand' }) || {};
+      const old = names.filter((x) => /^Notenreader-Stand-.*\.json$/.test(x)).sort().slice(0, -NAS_KEEP);
+      for (const x of old) await nfCall('nasDelete', { path: `stand/${x}` });
+    } catch (e) { console.warn('NAS aufräumen', e); }
+    settings.nasLast = Date.now(); settings.nasLastInfo = `${ids.length} Stücke, ${neu} PDFs neu`; saveSettings();
+    if (!quiet) toast(`NAS-Sicherung fertig: ${ids.length} Stücke, ${neu} PDFs neu`, 4000);
+    return true;
+  } catch (e) {
+    console.error(e); sink?.abort();
+    settings.nasError = String(e.message || e); saveSettings();
+    if (!quiet) toast('NAS-Sicherung ging nicht: ' + (e.message || e) + '. Bist du im Heimnetz?', 7000);
+    return false;
+  } finally { nasBusy = false; }
+}
+// Täglich automatisch, wenn die App offen ist und das NAS erreichbar (still, Fehler nur in den Einstellungen sichtbar)
+function nasAutoCheck() {
+  if (!nfBridge || settings.nasAuto === false || document.hidden) return;
+  if (Date.now() - (settings.nasLast || 0) < 20 * 3600 * 1000) return;
+  if (Date.now() - (nasAutoCheck.tried || 0) < 30 * 60 * 1000) return;
+  nasAutoCheck.tried = Date.now();
+  setTimeout(() => nasBackup({ quiet: true }), 8000);
+}
+document.addEventListener('visibilitychange', nasAutoCheck);
+setTimeout(nasAutoCheck, 15000);
+function nasSettingsSection() {
+  const box = h('div', {});
+  const draw = async () => {
+    const caps = await nasCaps();
+    if (!caps) { box.replaceChildren(); return; }
+    const last = settings.nasLast ? `Letzte Sicherung: ${new Date(settings.nasLast).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}${settings.nasLastInfo ? ' (' + settings.nasLastInfo + ')' : ''}` : 'Noch keine Sicherung auf dem NAS.';
+    box.replaceChildren(
+      h('div', { class: 'section-title' }, 'Sicherung auf dem NAS'),
+      h('p', { class: 'note' }, caps.folder ? `Ordner: ${caps.folder}. ${last}` : 'Wähle einmal einen Ordner auf dem NAS, z. B. in der Dateien-App unter „Mit Server verbinden“ smb://192.168.0.3, darin joerg/Notenreader. Gesichert werden alle PDFs (nur neue oder geänderte), Anmerkungen, Tags und Setlists. Die letzten 14 Stände bleiben erhalten.'),
+      h('div', { class: 'menu' },
+        h('button', { type: 'button', class: 'btn', onclick: async () => { try { const r = await nfCall('nasPick'); if (r?.folder) { settings.nasAuto = settings.nasAuto !== false; saveSettings(); toast(`NAS-Ordner: ${r.folder}`); } } catch (e) { toast('Ordner wählen ging nicht: ' + (e.message || e), 5000); } draw(); } }, icon('upload'), caps.folder ? 'Anderen Ordner wählen' : 'NAS-Ordner wählen'),
+        caps.folder ? h('button', { type: 'button', class: 'btn', onclick: async () => { await nasBackup(); draw(); } }, icon('download'), 'Jetzt auf das NAS sichern') : null),
+      caps.folder ? h('label', { class: 'check-row' },
+        h('input', { type: 'checkbox', checked: settings.nasAuto !== false, onchange: (e) => { settings.nasAuto = e.target.checked; saveSettings(); } }),
+        h('span', {}, h('b', {}, 'Täglich automatisch sichern'), h('br'), h('small', { class: 'note' }, 'Einmal am Tag, wenn die App offen ist und du im Heimnetz bist.'))) : null,
+      settings.nasError && caps.folder ? h('p', { class: 'note' }, `Letzter Fehler: ${settings.nasError}`) : null);
+  };
+  draw();
+  return box;
+}
 let exportBusy = false;
 async function exportBackup() {
   if (exportBusy) { toast('Sicherung läuft schon …', 2000); return; }
@@ -3852,6 +3956,7 @@ async function openSettings(startPage) {
       h('div', { class: 'menu' },
         h('button', { type: 'button', class: 'btn', onclick: () => { $('#dlg').closeWith(null); exportBackup(); } }, icon('download'), 'Sicherung exportieren'),
         pickOption({ iconName: 'upload', title: 'Sicherung einlesen', sub: 'Notenreader-Sicherung (.json)', accept: '.json,application/json', onFiles: (f) => importBackup(f[0]) })),
+      nasSettingsSection(),
       h('div', { class: 'section-title' }, 'PDFs'),
       h('p', { class: 'note' }, 'Alle Noten als einzelne PDF-Dateien in einer ZIP-Datei, mit dem ursprünglichen Dateinamen. Anmerkungen sind darin nicht enthalten.'),
       h('div', { class: 'menu' },
