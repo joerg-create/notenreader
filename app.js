@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.37.0';
+const APP_VERSION = '1.37.1';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -3657,6 +3657,8 @@ async function nasBackup({ quiet = false } = {}) {
   try {
     if (!quiet) toast('NAS-Sicherung läuft …', 60000);
     const ids = await db.keys('scores');
+    // leeres Gerät (z. B. frisch installiert): keinen leeren Stand schreiben, der gute Stände verdrängt
+    if (!ids.length) { if (!quiet) toast('Auf diesem Gerät sind keine Noten, nichts zu sichern', 4000); return false; }
     let neu = 0, n = 0;
     for (const id of ids) {
       const f = await db.get('files', id);
