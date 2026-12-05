@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.35.5';
+const APP_VERSION = '1.35.6';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -3259,6 +3259,14 @@ function onDrawMove(e) {
     const ox = e.clientX - last.clientX, oy = e.clientY - last.clientY;
     if (Math.abs(ox) > 40 || Math.abs(oy) > 40) events = [e];
     else if (ox || oy) events = events.map((ev) => ({ clientX: ev.clientX + ox, clientY: ev.clientY + oy }));
+  }
+  // Am Lineal ist der Strich immer eine gerade Strecke: nur Anfang und aktueller Punkt, nichts kann springen (Finger-Kamm 1.35.6)
+  if (rulerEdge != null && d.stroke && !d.erase) {
+    const [px, py] = pagePoint(view, rulerProject(e, rulerEdge));
+    const p = d.stroke.p;
+    p.length = 2; p.push(px, py);
+    paintAnnos(view, d.stroke);
+    return;
   }
   for (const ev of events) {
     const [px, py] = pagePoint(view, rulerEdge != null && d.stroke ? rulerProject(ev, rulerEdge) : ev);
