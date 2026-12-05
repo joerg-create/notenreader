@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.37.1';
+const APP_VERSION = '1.38.0';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -3400,8 +3400,28 @@ function onStageDown(e) {
   if (R.annotate) { onDrawDown(e); if (drawing) return; }
   if (!e.isPrimary) { gesture = null; return; }
   gesture = { x: e.clientX, y: e.clientY, t: Date.now(), id: e.pointerId };
+  // 1.38: lange in die Bildmitte drücken öffnet die Anmerken-Leiste (wie forScore)
+  clearTimeout(longPress.timer);
+  if (!R.annotate && !settings.locked && R.doc) {
+    const st = $('#stage').getBoundingClientRect(), rx = (e.clientX - st.left) / st.width;
+    if (rx >= 0.3 && rx <= 0.7) {
+      const g = gesture;
+      longPress.timer = setTimeout(() => {
+        if (gesture !== g || R.annotate || $('#reader').hidden) return;
+        gesture = null; longPress.fired = Date.now();
+        try { navigator.vibrate?.(15); } catch { /* egal */ }
+        setAnnotate(true);
+      }, LONG_PRESS_MS);
+    }
+  }
+}
+const LONG_PRESS_MS = 550;
+const longPress = { timer: 0, fired: 0 };
+function longPressMove(e) {
+  if (gesture && e.pointerId === gesture.id && Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) > 10) clearTimeout(longPress.timer);
 }
 function onStageUp(e) {
+  clearTimeout(longPress.timer);
   if (R.annotate && drawing) { onDrawUp(e); return; }
   if (!gesture || e.pointerId !== gesture.id) return;
   const dx = e.clientX - gesture.x, dy = e.clientY - gesture.y, dt = Date.now() - gesture.t;
@@ -4801,8 +4821,10 @@ function bindUI() {
   const stage = $('#stage');
   stage.addEventListener('pointerdown', onStageDown);
   stage.addEventListener('pointermove', onDrawMove);
+  stage.addEventListener('pointermove', longPressMove);
+  stage.addEventListener('contextmenu', (e) => e.preventDefault());
   stage.addEventListener('pointerup', onStageUp);
-  stage.addEventListener('pointercancel', (e) => { if (drawing) onDrawUp(e); gesture = null; });
+  stage.addEventListener('pointercancel', (e) => { clearTimeout(longPress.timer); if (drawing) onDrawUp(e); gesture = null; });
   stage.addEventListener('touchmove', (e) => { if (R.annotate && drawing) e.preventDefault(); }, { passive: false });
   $('#r-back').addEventListener('click', closeReader);
   $('#r-view').addEventListener('click', chooseView);
