@@ -997,3 +997,21 @@ body.scanning { overflow: hidden; }
 #reader #anno-bar .tool, #reader #anno-bar .btn:not(.primary), #reader #anno-bar .anno-nav { text-shadow: 0 0 6px #fff, 0 0 2px #fff; }
 #reader #anno-bar .tool svg { filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 1px #fff); }
 #reader #anno-bar #a-page { white-space: nowrap; }
+/* 1.35.4: Lesbarkeit auf klarem Glas. Jeder Knopf bekommt einen eigenen hellen Glas-Hintergrund (wie Liquid-Glass-Knöpfe), die Fläche dazwischen bleibt durchsichtig */
+#reader #anno-bar .tool, #reader #anno-bar .anno-nav, #reader #anno-bar #a-cancel, #reader #anno-bar .ab-grip, #reader #anno-bar #stamp-bar .stamp, #reader #anno-bar #retouch-bar .tool {
+  background: rgba(255,255,255,.82); border-radius: 12px;
+  box-shadow: inset 0 1px 0 #fff, 0 0 0 .5px rgba(0,0,0,.08), 0 1px 3px rgba(0,0,0,.1);
+}
+#reader #anno-bar .tools { gap: 5px; padding: 2px 2px 4px; }
+#reader #anno-bar .tool.active { background: #fff; border-color: var(--accent); }
+#reader #anno-bar .anno-nav { padding: 2px 6px; border-radius: 14px; }
+#reader #anno-bar #a-cancel { padding: 6px 12px; }
+#reader #anno-bar .ab-grip { width: 30px; height: 32px; }
+#reader #anno-bar .sep { background: transparent; box-shadow: none; width: 4px; }
+#reader #anno-bar .stamp-label { background: rgba(255,255,255,.82); border-radius: 8px; padding: 3px 6px; color: #6c6c70; }
+#reader #anno-bar #stamp-bar, #reader #anno-bar #retouch-bar, #reader #anno-bar #preset-bar { border-top: 0; gap: 5px; }
+#reader #anno-bar .tool, #reader #anno-bar .btn:not(.primary), #reader #anno-bar .anno-nav { text-shadow: none; }
+#reader #anno-bar .tool svg { filter: none; }
+#reader #anno-bar { background: linear-gradient(180deg, rgba(255,255,255,.52) 0%, rgba(255,255,255,.38) 50%, rgba(255,255,255,.46) 100%); -webkit-backdrop-filter: blur(5px) saturate(170%); backdrop-filter: blur(5px) saturate(170%); }
+#anno-bar .tools.less { -webkit-mask-image: linear-gradient(90deg, transparent, #000 36px); mask-image: linear-gradient(90deg, transparent, #000 36px); }
+#anno-bar .tools.less.more { -webkit-mask-image: linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent); }

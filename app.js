@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.35.3';
+const APP_VERSION = '1.35.4';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -2321,6 +2321,7 @@ function placeAnnoBar() {
 function toolsFade() {
   const t = $('#anno-bar .tools'); if (!t) return;
   t.classList.toggle('more', t.scrollLeft + t.clientWidth < t.scrollWidth - 4);
+  t.classList.toggle('less', t.scrollLeft > 4);
 }
 function initAnnoBarDrag() {
   $('#anno-bar .tools')?.addEventListener('scroll', toolsFade, { passive: true });
