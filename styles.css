@@ -931,3 +931,10 @@ body.scanning { overflow: hidden; }
 :root[data-theme=forscore-light] .card-more:hover, :root[data-theme=forscore-light] .row-more:hover, :root[data-theme=forscore-light] .pick-row.on .pick-mark { color: #fff; }
 :root[data-theme=forscore-light] #r-preview span { color: #1c1c1e; }
 :root[data-theme=forscore] .pick-row.on .pick-mark { color: #fff; }
+
+/* 1.34: verschiebbare Anmerken-Leiste */
+#anno-bar .ab-grip { flex: none; width: 34px; height: 40px; display: grid; place-items: center; cursor: grab; touch-action: none; opacity: .7; color: inherit; }
+#anno-bar .ab-grip:active { cursor: grabbing; opacity: 1; }
+#anno-bar { transition: none; }
+#anno-bar.floating { padding-top: 6px; padding-bottom: 6px; box-shadow: 0 6px 24px rgba(0,0,0,.28), 0 -1px 0 rgba(0,0,0,.2); }
+#reader-bottom[hidden] { display: none; }

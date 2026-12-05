@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.33.0';
+const APP_VERSION = '1.34.0';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -2301,10 +2301,56 @@ function openPenPop() {
   pop.style.width = w + 'px';
   pop.style.left = Math.max(12, Math.min(innerWidth - w - 12, b.left + b.width / 2 - w / 2)) + 'px';
   pop.style.top = (bar.bottom + 8) + 'px';
+  if (bar.bottom + 8 + pop.offsetHeight > innerHeight - 8) pop.style.top = Math.max(8, bar.top - 8 - pop.offsetHeight) + 'px';
   selectItem(null); updateToolUI(); renderPenPop();
 }
 function closePenPop() { const p = $('#pen-pop'); if (p) p.hidden = true; }
+/* Anmerken-Leiste verschiebbar (wie forScore): an den Griffen links/rechts nach oben oder unten ziehen */
+function placeAnnoBar() {
+  const bar = $('#anno-bar');
+  if (bar.hidden) return;
+  const max = Math.max(0, innerHeight - bar.offsetHeight);
+  let t = Math.round((settings.annoBarY || 0) * innerHeight);
+  t = Math.min(max, Math.max(0, t));
+  if (t < 30) t = 0;
+  bar.style.top = t + 'px';
+  bar.classList.toggle('floating', t > 0);
+}
+function initAnnoBarDrag() {
+  let lastTap = 0;
+  for (const g of $$('#anno-bar .ab-grip')) {
+    g.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const bar = $('#anno-bar'), y0 = e.clientY, t0 = bar.offsetTop;
+      let moved = false;
+      try { g.setPointerCapture(e.pointerId); } catch { /* egal */ }
+      closePenPop();
+      const mv = (ev) => {
+        if (Math.abs(ev.clientY - y0) > 4) moved = true;
+        const max = Math.max(0, innerHeight - bar.offsetHeight);
+        let t = Math.min(max, Math.max(0, t0 + ev.clientY - y0));
+        if (t < 30) t = 0;
+        bar.style.top = t + 'px';
+        bar.classList.toggle('floating', t > 0);
+      };
+      const up = () => {
+        g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up);
+        if (!moved) {
+          const now = Date.now();
+          if (now - lastTap < 350) { // Doppeltipp: oben <-> unten
+            settings.annoBarY = bar.offsetTop > 0 ? 0 : 1; saveSettings(); placeAnnoBar(); lastTap = 0; return;
+          }
+          lastTap = now; return;
+        }
+        settings.annoBarY = bar.offsetTop / innerHeight; saveSettings();
+      };
+      g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
+    });
+  }
+  addEventListener('resize', () => placeAnnoBar());
+}
 function initPenPop() {
+  initAnnoBarDrag();
   $('#a-color').addEventListener('click', () => { if ($('#pen-pop').hidden) openPenPop(); else closePenPop(); });
   $('#pp-done').addEventListener('click', closePenPop);
   for (const b of $$('#pp-kind button')) b.addEventListener('click', () => { R.tool = b.dataset.k; updateToolUI(); renderPenPop(); });
@@ -2884,11 +2930,12 @@ function setAnnotate(on) {
   R.annotate = on;
   $('#anno-bar').hidden = !on;
   $('#reader-top').hidden = on;
+  $('#reader-bottom').hidden = on; // beim Anmerken ganze Seite frei, blättern über ‹ › in der Leiste
   $('#stage').classList.toggle('drawing', on);
   $('#r-annotate').classList.toggle('active', on);
   if (!on) selectItem(null);
   for (const w of $$('#pages .page')) if (w.view) paintAnnos(w.view);
-  if (on) { R.annoStart = R.undo.length; R.redo.length = 0; closePanel(); showChrome(true, false); updateToolUI(); updateReaderInfo(); }
+  if (on) { R.annoStart = R.undo.length; R.redo.length = 0; closePanel(); showChrome(true, false); updateToolUI(); updateReaderInfo(); placeAnnoBar(); }
   else { $('#stamp-bar').hidden = true; $('#retouch-bar').hidden = true; $('#color-bar').hidden = true; $('#preset-bar').hidden = true; closePenPop(); $('#text-bar').hidden = true; $('#a-text-in').blur(); placeRuler(); if (!$('#reader').hidden) showChrome(true); }
 }
 function updateToolUI() {
