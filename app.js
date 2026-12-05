@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.35.1';
+const APP_VERSION = '1.35.2';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -2313,7 +2313,7 @@ function placeAnnoBar() {
   let t = Math.round((settings.annoBarY || 0) * innerHeight);
   t = Math.min(max, Math.max(0, t));
   if (t < 30) t = 0;
-  bar.style.top = t + 'px';
+  bar.style.top = t ? t + 'px' : '';
   bar.classList.toggle('floating', t > 0);
   toolsFade();
 }
@@ -2337,7 +2337,7 @@ function initAnnoBarDrag() {
         const max = Math.max(0, innerHeight - bar.offsetHeight);
         let t = Math.min(max, Math.max(0, t0 + ev.clientY - y0));
         if (t < 30) t = 0;
-        bar.style.top = t + 'px';
+        bar.style.top = t ? t + 'px' : '';
         bar.classList.toggle('floating', t > 0);
       };
       const up = () => {
@@ -2345,11 +2345,11 @@ function initAnnoBarDrag() {
         if (!moved) {
           const now = Date.now();
           if (now - lastTap < 350) { // Doppeltipp: oben <-> unten
-            settings.annoBarY = bar.offsetTop > 0 ? 0 : 1; saveSettings(); placeAnnoBar(); lastTap = 0; return;
+            settings.annoBarY = bar.classList.contains('floating') ? 0 : 1; saveSettings(); placeAnnoBar(); lastTap = 0; return;
           }
           lastTap = now; return;
         }
-        settings.annoBarY = bar.offsetTop / innerHeight; saveSettings();
+        settings.annoBarY = bar.classList.contains('floating') ? bar.offsetTop / innerHeight : 0; saveSettings();
       };
       g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
     });

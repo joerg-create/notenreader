@@ -974,3 +974,16 @@ body.scanning { overflow: hidden; }
 #reader #anno-bar .pr-stroke.on-dark { background: #6c6c70; }
 #anno-bar .pr-stroke.on-dark { background: #6c6c70; }
 #anno-bar .tools.more { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); }
+
+/* 1.35.2: deutlicher Glas-Look. Leiste immer als schwebende Kapsel mit Abstand zum Rand, durchsichtiger, Glanzkante. Keine stärkere Unschärfe (A12X) */
+#reader #anno-bar {
+  left: calc(10px + var(--sal)); right: calc(10px + var(--sar)); top: calc(max(var(--sat), 20px) + 6px);
+  padding: 6px 10px 6px; border-radius: 24px;
+  background: linear-gradient(180deg, rgba(255,255,255,.62) 0%, rgba(255,255,255,.42) 55%, rgba(236,240,248,.5) 100%);
+  border: 1px solid rgba(255,255,255,.95);
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.95), inset 0 -1px 2px rgba(0,0,0,.06), 0 1px 2px rgba(0,0,0,.1), 0 12px 36px rgba(0,0,0,.18);
+}
+#reader #anno-bar.floating { left: calc(10px + var(--sal)); right: calc(10px + var(--sar)); border-radius: 24px; }
+#reader #anno-bar .tool.active { background: rgba(255,255,255,.75); box-shadow: inset 0 1px 0 #fff, 0 1px 4px rgba(0,0,0,.12); }
+#reader #anno-bar .btn.primary { box-shadow: inset 0 1px 0 rgba(255,255,255,.45), 0 2px 8px color-mix(in srgb, var(--accent) 40%, transparent); }
+#reader #pen-pop { background: linear-gradient(180deg, rgba(255,255,255,.82), rgba(246,248,252,.74)); border-radius: 24px; }
