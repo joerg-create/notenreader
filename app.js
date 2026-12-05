@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.36.0';
+const APP_VERSION = '1.37.0';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -3697,6 +3697,75 @@ async function nasBackup({ quiet = false } = {}) {
     return false;
   } finally { nasBusy = false; }
 }
+
+/* Wiederherstellen vom NAS (1.37): nasRead {path, offset, length} → {b64, size}. Ergänzt nur, was auf dem Gerät fehlt
+   (Stücke mit PDF, deren Anmerkungen, Setlists); vorhandene Stücke bleiben unverändert. */
+async function nasReadAll(path, onPart) {
+  const CH = 3 * 1024 * 1024, parts = [];
+  for (let off = 0; ; off += CH) {
+    const r = await nfCall('nasRead', { path, offset: off, length: CH });
+    const bin = Uint8Array.from(atob(r?.b64 || ''), (c) => c.charCodeAt(0));
+    parts.push(bin);
+    onPart?.(off + bin.length, r?.size);
+    if (!bin.length || off + bin.length >= (r?.size ?? 0)) break;
+  }
+  return new Blob(parts);
+}
+async function nasStands() {
+  const { names = [] } = await nfCall('nasList', { dir: 'stand' }) || {};
+  return names.filter((x) => /^Notenreader-Stand-.*\.json$/.test(x)).sort().reverse();
+}
+async function nasRestore(name) {
+  if (nasBusy) { toast('Am NAS läuft gerade etwas …', 2000); return; }
+  nasBusy = true;
+  try {
+    toast('Stand wird vom NAS gelesen …', 60000);
+    const data = JSON.parse(await (await nasReadAll(`stand/${name}`)).text());
+    if (data.app !== 'Notenreader' || !Array.isArray(data.scores)) throw new Error('Kein Notenreader-Stand');
+    const existing = new Set(scores.map((s) => s.id));
+    const todo = data.scores.filter((s) => s?.id && !existing.has(s.id));
+    let added = 0, missing = 0;
+    for (const [i, s] of todo.entries()) {
+      toast(`Wiederherstellen … ${i + 1} von ${todo.length}`, 60000);
+      let buf;
+      try { buf = await (await nasReadAll(`${data.pdfDir || 'pdf'}/${s.id}.pdf`)).arrayBuffer(); } catch { missing++; continue; }
+      if (!buf.byteLength) { missing++; continue; }
+      const rec = { ...s };
+      try {
+        const doc = await pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise;
+        try { rec.thumb = await renderThumb(doc); rec.pages = doc.numPages; } finally { doc.destroy(); }
+      } catch (e) { console.warn('Vorschau', s.id, e); }
+      await db.put('files', { id: s.id, data: buf });
+      await db.put('scores', rec);
+      added++;
+    }
+    let annos = 0;
+    for (const a of data.annos || []) {
+      const id = String(a?.key || '').split('|')[0];
+      if (id && !existing.has(id)) { await db.put('annos', a); annos++; }
+    }
+    const slIds = new Set(setlists.map((s) => s.id));
+    let sls = 0;
+    for (const sl of data.setlists || []) if (!slIds.has(sl.id)) { await db.put('setlists', sl); sls++; }
+    await loadData();
+    renderLibrary(); renderSetlists();
+    toast(`Vom NAS wiederhergestellt: ${added} Stücke, ${sls} Setlists${missing ? `, ${missing} PDFs fehlten` : ''}`, 6000);
+  } catch (e) {
+    console.error(e);
+    toast('Wiederherstellen ging nicht: ' + (e.message || e) + '. Bist du im Heimnetz?', 7000);
+  } finally { nasBusy = false; }
+}
+function nasRestoreMenu(box, redraw) {
+  const list = h('div', { class: 'menu' }, h('p', { class: 'note' }, 'Stände werden gelesen …'));
+  box.append(list);
+  nasStands().then((names) => {
+    if (!names.length) { list.replaceChildren(h('p', { class: 'note' }, 'Auf dem NAS liegt noch kein Stand.')); return; }
+    const label = (n) => { const m = n.match(/(\d{4})-(\d\d)-(\d\d)_(\d\d)(\d\d)/); return m ? `${m[3]}.${m[2]}.${m[1]}, ${m[4]}:${m[5]}` : n; };
+    list.replaceChildren(
+      h('p', { class: 'note' }, 'Welchen Stand? Es wird nur ergänzt, was auf diesem Gerät fehlt. Vorhandene Stücke und Anmerkungen bleiben, wie sie sind.'),
+      ...names.map((n, i) => h('button', { type: 'button', class: 'btn', onclick: async () => { await nasRestore(n); redraw(); } }, icon('download'), `Stand vom ${label(n)}${i === 0 ? ' (neuester)' : ''}`)));
+  }).catch((e) => list.replaceChildren(h('p', { class: 'note' }, 'NAS nicht erreichbar: ' + (e.message || e))));
+}
 // Täglich automatisch, wenn die App offen ist und das NAS erreichbar (still, Fehler nur in den Einstellungen sichtbar)
 function nasAutoCheck() {
   if (!nfBridge || settings.nasAuto === false || document.hidden) return;
@@ -3718,7 +3787,8 @@ function nasSettingsSection() {
       h('p', { class: 'note' }, caps.folder ? `Ordner: ${caps.folder}. ${last}` : 'Wähle einmal einen Ordner auf dem NAS, z. B. in der Dateien-App unter „Mit Server verbinden“ smb://192.168.0.3, darin joerg/Notenreader. Gesichert werden alle PDFs (nur neue oder geänderte), Anmerkungen, Tags und Setlists. Die letzten 14 Stände bleiben erhalten.'),
       h('div', { class: 'menu' },
         h('button', { type: 'button', class: 'btn', onclick: async () => { try { const r = await nfCall('nasPick'); if (r?.folder) { settings.nasAuto = settings.nasAuto !== false; saveSettings(); toast(`NAS-Ordner: ${r.folder}`); } } catch (e) { toast('Ordner wählen ging nicht: ' + (e.message || e), 5000); } draw(); } }, icon('upload'), caps.folder ? 'Anderen Ordner wählen' : 'NAS-Ordner wählen'),
-        caps.folder ? h('button', { type: 'button', class: 'btn', onclick: async () => { await nasBackup(); draw(); } }, icon('download'), 'Jetzt auf das NAS sichern') : null),
+        caps.folder ? h('button', { type: 'button', class: 'btn', onclick: async () => { await nasBackup(); draw(); } }, icon('download'), 'Jetzt auf das NAS sichern') : null,
+        caps.folder ? h('button', { type: 'button', class: 'btn', onclick: (e) => { e.currentTarget.disabled = true; nasRestoreMenu(box, draw); } }, icon('upload'), 'Vom NAS wiederherstellen …') : null),
       caps.folder ? h('label', { class: 'check-row' },
         h('input', { type: 'checkbox', checked: settings.nasAuto !== false, onchange: (e) => { settings.nasAuto = e.target.checked; saveSettings(); } }),
         h('span', {}, h('b', {}, 'Täglich automatisch sichern'), h('br'), h('small', { class: 'note' }, 'Einmal am Tag, wenn die App offen ist und du im Heimnetz bist.'))) : null,
