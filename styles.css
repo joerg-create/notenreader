@@ -902,3 +902,32 @@ body.scanning { overflow: hidden; }
 
 /* 1.32.1: zuletzt gelesenes Stück in der Setlist markieren */
 .list .row.current { background: color-mix(in srgb, var(--accent) 24%, var(--surface)); box-shadow: inset 4px 0 0 var(--accent); }
+
+/* 1.33: forScore hell. Gleiche Aufteilung wie forScore dunkel, aber helle Leisten und Fenster */
+:root[data-theme=forscore-light], :root[data-theme=forscore-light][data-dark] { --bg: #f2f2f7; --surface: #ffffff; --surface-2: #e5e5ea; --text: #1c1c1e; --muted: #6c6c70; --line: #d1d1d6; --accent: #0a84d6; --accent-strong: #0670b8; --accent-text: #ffffff; --ink: #1c1c1e; --shadow: 0 1px 2px rgba(0,0,0,.06), 0 4px 14px rgba(0,0,0,.07); color-scheme: light; }
+:root[data-theme=forscore-light] #reader { color: #1c1c1e; }
+:root[data-theme=forscore-light] .rbar { background: rgba(248, 248, 250, .95); }
+:root[data-theme=forscore-light] #reader-top, :root[data-theme=forscore-light] #anno-bar { border-bottom: 1px solid rgba(0,0,0,.14); }
+:root[data-theme=forscore-light] #reader-bottom { border-top: 1px solid rgba(0,0,0,.14); }
+:root[data-theme=forscore-light] .rbar .btn { background: transparent; color: var(--accent); }
+:root[data-theme=forscore-light] .rbar .btn.primary, :root[data-theme=forscore-light] .rbar .btn.active { background: var(--accent); color: #fff; }
+:root[data-theme=forscore-light] #r-title { color: #1c1c1e; }
+:root[data-theme=forscore-light] #r-sub, :root[data-theme=forscore-light] #sl-pos, :root[data-theme=forscore-light] #r-page { color: #6c6c70; }
+:root[data-theme=forscore-light] .tool { color: var(--accent); }
+:root[data-theme=forscore-light] .tool.active { border-color: var(--accent); background: rgba(10, 132, 214, .12); }
+:root[data-theme=forscore-light] .tool.danger { color: #d70015; }
+:root[data-theme=forscore-light] .tool .sz { background: var(--accent); }
+:root[data-theme=forscore-light] .tool .dot { border-color: rgba(0,0,0,.25); }
+:root[data-theme=forscore-light] .sep { background: rgba(0,0,0,.15); }
+:root[data-theme=forscore-light] #anno-bar .anno-nav .btn, :root[data-theme=forscore-light] #anno-bar #a-cancel { background: transparent; color: var(--accent); }
+:root[data-theme=forscore-light] #stamp-bar, :root[data-theme=forscore-light] #retouch-bar, :root[data-theme=forscore-light] #preset-bar { border-top-color: rgba(0,0,0,.1); }
+:root[data-theme=forscore-light] #stamp-bar .stamp { background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.1); }
+:root[data-theme=forscore-light] #stamp-bar .stamp.active { box-shadow: 0 0 0 2px rgba(10, 132, 214, .35); }
+:root[data-theme=forscore-light] .stamp-label { color: #8e8e93; }
+:root[data-theme=forscore-light] #text-bar { background: rgba(248,248,250,.97); box-shadow: 0 -1px 0 rgba(0,0,0,.14); }
+:root[data-theme=forscore-light] #text-bar input, :root[data-theme=forscore-light] #text-bar select { border-color: rgba(0,0,0,.18); background: #fff; color: #1c1c1e; }
+:root[data-theme=forscore-light] #pen-pop, :root[data-theme=forscore-light] #r-panel { border: 1px solid rgba(0,0,0,.12); box-shadow: 0 12px 40px rgba(0,0,0,.18); }
+:root[data-theme=forscore-light] .seg .btn.active, :root[data-theme=forscore-light] .pr-tabs button.active, :root[data-theme=forscore-light] .card.selected .check,
+:root[data-theme=forscore-light] .card-more:hover, :root[data-theme=forscore-light] .row-more:hover, :root[data-theme=forscore-light] .pick-row.on .pick-mark { color: #fff; }
+:root[data-theme=forscore-light] #r-preview span { color: #1c1c1e; }
+:root[data-theme=forscore] .pick-row.on .pick-mark { color: #fff; }

@@ -18,7 +18,9 @@
     // Design vor dem ersten Zeichnen setzen (kein Aufblitzen)
     (function () {
       var s = {}; try { s = JSON.parse(localStorage.getItem('nr-settings') || '{}'); } catch (e) {}
-      var d = document.documentElement, t = s.theme || 'classic', a = s.appearance || 'auto';
+      var d = document.documentElement, t = s.theme || 'forscore', a = s.appearance || 'auto';
+      var sysDark = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches;
+      if (t === 'forscore-auto') t = sysDark ? 'forscore' : 'forscore-light';
       d.dataset.theme = t;
       var dark = a === 'dark' || (a === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
       if (dark) d.dataset.dark = '';

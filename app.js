@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.32.1';
+const APP_VERSION = '1.33.0';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -3665,7 +3665,9 @@ async function importBackup(file) {
 
 const DEFAULT_THEME = 'forscore';
 const THEMES = [
-  ['forscore', 'forScore-Stil', 'Dunkelgraue Leisten, hellblaue Symbole', ['#3a3a3c', '#4a4a4c', '#1fa8e0', '#ffffff']],
+  ['forscore', 'forScore dunkel', 'Dunkelgraue Leisten, hellblaue Symbole', ['#3a3a3c', '#4a4a4c', '#1fa8e0', '#5a5a5c']],
+  ['forscore-light', 'forScore hell', 'Helle Leisten, blaue Symbole, dunkle Schrift', ['#f2f2f7', '#ffffff', '#0a84d6', '#c7c7cc']],
+  ['forscore-auto', 'forScore automatisch', 'Hell oder dunkel wie das Gerät', ['linear-gradient(90deg,#f2f2f7 50%,#3a3a3c 50%)', '#ffffff', '#1fa8e0', '#8e8e93']],
   ['classic', 'Klassisch', 'Warmes Papier, Bernstein', ['#f5f2ec', '#ffffff', '#c9821f', '#1f2a44']],
   ['blue', 'Blau', 'Kühl und ruhig', ['#eef2f8', '#ffffff', '#2f6fd0', '#16233f']],
   ['green', 'Salbei', 'Grün und natürlich', ['#eef2ec', '#ffffff', '#3f8a5a', '#1e3326']],
@@ -3684,9 +3686,11 @@ function applyNight() {
 }
 function applyTheme() {
   const d = document.documentElement;
-  d.dataset.theme = settings.theme || DEFAULT_THEME;
+  const t = settings.theme || DEFAULT_THEME;
   const a = settings.appearance || 'auto';
   const dark = a === 'dark' || (a === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+  // forScore automatisch: richtet sich nur nach dem Gerät
+  d.dataset.theme = t === 'forscore-auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'forscore' : 'forscore-light') : t;
   if (dark) d.dataset.dark = ''; else delete d.dataset.dark;
   applyNight();
   const meta = document.querySelector('meta[name=theme-color]');
