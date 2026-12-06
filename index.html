@@ -109,23 +109,34 @@
     <div id="r-preview" hidden><canvas></canvas><span></span></div>
     <div id="ruler" hidden><div class="ruler-body"><span class="ruler-ang">0°</span></div><div class="ruler-rot" title="Drehen"></div></div>
 
-    <div id="reader-top" class="rbar">
-      <button class="btn icon" id="r-back" aria-label="Übersicht" title="Übersicht (Bibliothek, Eingang, Einstellungen)"><span class="ic" data-icon="grid"></span></button>
-      <button class="btn icon" id="r-lib" aria-label="Noten" title="Noten"><span class="ic" data-icon="rows"></span></button>
-      <button class="btn icon" id="r-sets" aria-label="Setlists" title="Setlists"><span class="ic" data-icon="list"></span></button>
-      <div class="r-title">
-        <div id="r-title"></div>
-        <div id="r-sub"></div>
+    <div id="reader-top" class="rbar fs-bar">
+      <div class="fs-side fs-left">
+        <button class="btn icon" id="r-lib" aria-label="Noten" title="Noten"><span class="ic" data-icon="note"></span></button>
+        <button class="btn icon" id="r-marks" aria-label="Lesezeichen" title="Lesezeichen und Seiten"><span class="ic" data-icon="book"></span></button>
+        <button class="btn icon" id="r-sets" aria-label="Setlists" title="Setlists"><span class="ic" data-icon="lines"></span></button>
+        <button class="btn icon" id="r-sync" aria-label="Abgleich und Sicherung" title="Abgleich und Sicherung"><span class="ic" data-icon="cloud"></span></button>
       </div>
-      <button class="btn icon" id="r-parts" aria-label="Stimme wechseln" title="Stimme wechseln" hidden><span class="ic" data-icon="parts"></span></button>
-      <button class="btn icon" id="r-lock" aria-label="Auftrittsmodus"></button>
-      <button class="btn icon" id="r-music" aria-label="Musik zum Mitspielen" title="Musik zum Mitspielen"><span class="ic" data-icon="music"></span></button>
-      <button class="btn icon" id="r-ueben" aria-label="Üben: Aufnahme und Tagebuch" title="Üben: Aufnahme und Tagebuch"><span class="ic" data-icon="mic"></span></button>
-      <button class="btn icon" id="r-practice" aria-label="Metronom und Stimmgerät" title="Metronom und Stimmgerät"><span class="ic" data-icon="metronome"></span></button>
-      <button class="btn icon" id="r-crop" aria-label="Zuschneiden und drehen" title="Zuschneiden und drehen"><span class="ic" data-icon="clefturn"></span></button>
-      <button class="btn icon" id="r-night" aria-label="Nachtansicht" title="Nachtansicht"><span class="ic" data-icon="moon"></span></button>
-      <button class="btn icon" id="r-view" aria-label="Ansicht"><span class="ic" data-icon="book"></span></button>
-      <button class="btn icon" id="r-annotate" aria-label="Anmerken"><span class="ic" data-icon="pen"></span></button>
+      <div class="fs-pill">
+        <button class="btn icon fs-pill-btn" id="r-gear" aria-label="Ansicht" title="Ansicht"><span class="ic" data-icon="gear"></span></button>
+        <div class="r-title"><div id="r-sub"></div><div class="r-title-line"><span id="r-title"></span><span id="r-pg"></span></div></div>
+        <button class="btn icon fs-pill-btn" id="r-parts" aria-label="Stimme wechseln" title="Stimme wechseln" hidden><span class="ic" data-icon="parts"></span></button>
+        <button class="btn icon fs-pill-btn" id="r-more" aria-label="Mehr zu diesem Stück" title="Mehr zu diesem Stück"><span class="ic" data-icon="morec"></span></button>
+      </div>
+      <div class="fs-side fs-right">
+        <button class="btn icon" id="r-lock" aria-label="Auftrittsmodus"></button>
+        <button class="btn icon" id="r-annotate" aria-label="Anmerken" title="Anmerken"><span class="ic" data-icon="pen"></span></button>
+        <button class="btn icon" id="r-search" aria-label="Noten suchen" title="Noten suchen"><span class="ic" data-icon="search"></span></button>
+        <button class="btn icon" id="r-practice" aria-label="Metronom und Stimmgerät" title="Metronom und Stimmgerät"><span class="ic" data-icon="metronome"></span></button>
+        <button class="btn icon" id="r-tools" aria-label="Werkzeuge" title="Werkzeuge"><span class="ic" data-icon="toolbox"></span></button>
+      </div>
+      <div class="fs-legacy" hidden>
+        <button class="btn icon" id="r-back" aria-label="Übersicht"></button>
+        <button class="btn icon" id="r-music" aria-label="Musik zum Mitspielen"></button>
+        <button class="btn icon" id="r-ueben" aria-label="Üben"></button>
+        <button class="btn icon" id="r-crop" aria-label="Zuschneiden und drehen"></button>
+        <button class="btn icon" id="r-night" aria-label="Nachtansicht"></button>
+        <button class="btn icon" id="r-view" aria-label="Ansicht"></button>
+      </div>
     </div>
 
     <div id="anno-bar" class="rbar" hidden>

@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.39.0';
+const APP_VERSION = '1.40.0';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -34,6 +34,13 @@ function h(tag, attrs = {}, ...kids) {
 }
 
 const ICONS = {
+  note: '<path d="M10 17.5V3.5c2.2 1.6 6.6 3 6.8 7.2"/><ellipse cx="7" cy="17.8" rx="3.2" ry="2.5" transform="rotate(-20 7 17.8)"/>',
+  lines: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  cloud: '<path d="M7 18.5h10.5a4 4 0 00.6-7.95A6 6 0 006.4 9.2 4.7 4.7 0 007 18.5z"/>',
+  toolbox: '<rect x="3" y="7.5" width="18" height="12.5" rx="2"/><path d="M8.5 7.5V5.5a1.5 1.5 0 011.5-1.5h4a1.5 1.5 0 011.5 1.5v2"/><path d="M3 13h18"/>',
+  info: '<circle cx="12" cy="12" r="9.5"/><path d="M12 11v6"/><circle cx="12" cy="7.6" r=".6" fill="currentColor"/>',
+  share: '<path d="M12 3.5v11"/><path d="M8 7.5l4-4 4 4"/><path d="M6 11H5.5a1.5 1.5 0 00-1.5 1.5v6A1.5 1.5 0 005.5 20h13a1.5 1.5 0 001.5-1.5v-6a1.5 1.5 0 00-1.5-1.5H18"/>',
+  morec: '<circle cx="12" cy="12" r="10" fill="currentColor" stroke="none" opacity=".9"/><circle cx="7.5" cy="12" r="1.3" fill="#222" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="#222" stroke="none"/><circle cx="16.5" cy="12" r="1.3" fill="#222" stroke="none"/>',
   back: '<path d="M15 18l-6-6 6-6"/>',
   music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
   clefturn: '<path d="M10.2 21.2c1.2.3 2.1-.4 2-1.6L10.6 4.6c-.1-1.7 1.8-2.3 2.4-.9.8 1.9-1 3.9-3 5.4-1.9 1.5-2.7 3-2.3 4.6.5 1.9 2.4 2.7 4.2 2.2 1.6-.5 2.3-2 1.9-3.3-.4-1.3-1.9-1.9-3.1-1.2"/><path d="M17 4.5a7 7 0 0 1 3 5.5"/><path d="M20.8 7.6 20 10l-2.3-.9"/>',
@@ -1734,57 +1741,212 @@ async function openInReader(queue, qi = 0, opts = {}) {
   R.queue = queue; R.qi = qi; R.setlist = opts.setlist || null;
   await loadScore(queue[qi], opts.fromStart ? 1 : null);
 }
+/* 1.40: Leseansicht wie forScore aufgebaut. Fenster (#r-panel) hängen mit Spitze am Knopf, große Überschrift,
+   Umschalter, (i)-Knopf je Zeile, A–Z-Register. Menüs (•••, Werkzeuge, Abgleich) im selben Fenster als Liste. */
 let panelKind = null;
-function closePanel() { const p = $('#r-panel'); if (p) { p.hidden = true; p.replaceChildren(); } panelKind = null; $('#r-lib')?.classList.remove('active'); $('#r-sets')?.classList.remove('active'); }
+const PANEL_BTNS = { lib: '#r-lib', marks: '#r-marks', sets: '#r-sets', sync: '#r-sync', more: '#r-more', tools: '#r-tools', search: '#r-search' };
+function closePanel() {
+  const p = $('#r-panel');
+  if (p) { p.hidden = true; p.replaceChildren(); p.className = ''; }
+  panelKind = null;
+  for (const sel of Object.values(PANEL_BTNS)) $(sel)?.classList.remove('active');
+}
+function placePanel(p, btn) {
+  if (!btn || p.hidden) return;
+  const bar = $('#reader-top').getBoundingClientRect(), b = btn.getBoundingClientRect();
+  const w = p.offsetWidth, cx = b.left + b.width / 2;
+  const menu = p.classList.contains('rp-menu');
+  const left = Math.round(Math.min(innerWidth - w - 8, Math.max(8, menu ? cx - w / 2 : cx - 34)));
+  const top = Math.round(bar.bottom + 10);
+  p.style.left = left + 'px'; p.style.top = top + 'px';
+  p.style.maxHeight = `calc(100dvh - ${top + 24}px)`;
+  p.style.setProperty('--ax', Math.round(Math.min(w - 22, Math.max(22, cx - left))) + 'px');
+}
 function togglePanel(kind) {
-  if (panelKind === kind) { closePanel(); return; }
+  if (panelKind === kind || (kind === 'search' && panelKind === 'lib')) { closePanel(); return; }
   closePanel();
-  panelKind = kind;
-  $(kind === 'lib' ? '#r-lib' : '#r-sets').classList.add('active');
+  panelKind = kind === 'search' ? 'lib' : kind;
+  const btn = $(PANEL_BTNS[kind]);
+  btn?.classList.add('active');
   const p = $('#r-panel');
   p.hidden = false;
   showChrome(true, false);
-  if (kind === 'lib') renderLibPanel(p); else renderSetPanel(p, null);
+  if (kind === 'lib' || kind === 'search') renderLibPanel(p, kind === 'search');
+  else if (kind === 'sets') renderSetPanel(p, R.setlist && setlists.find((x) => x.id === R.setlist.id) || null);
+  else if (kind === 'marks') renderMarksPanel(p);
+  else renderMenuPanel(p, kind);
+  placePanel(p, btn);
 }
-function renderLibPanel(p) {
-  const search = h('input', { type: 'search', placeholder: 'Titel, Komponist, ID …', autocomplete: 'off', 'aria-label': 'Noten suchen' });
-  let sort = settings.panelSort || 'az';
+const rpLink = (label, onclick, iconName) => h('button', { type: 'button', class: 'rp-link', onclick }, iconName ? icon(iconName) : null, label);
+const rpNav = (left, ...right) => h('div', { class: 'rp-nav' }, h('div', {}, left || null), h('div', { class: 'rp-nav-r' }, ...right));
+function rpSeg(opts, cur, onPick) {
+  return h('div', { class: 'rp-seg' }, ...opts.map(([k, l]) => h('button', { type: 'button', class: cur === k ? 'on' : '', onclick: () => onPick(k) }, l)));
+}
+const rpInfo = (onclick, label = 'Infos und Bearbeiten') => h('span', { class: 'rp-info', role: 'button', 'aria-label': label, title: label, onclick: (e) => { e.stopPropagation(); onclick(); } }, icon('info'));
+function rpAZ(list, letterOf) {
+  // A–Z-Register am rechten Rand
+  const az = h('div', { class: 'rp-az' });
+  const jump = (y) => {
+    const r = az.getBoundingClientRect(), kids = az.children;
+    const i = Math.min(kids.length - 1, Math.max(0, Math.floor((y - r.top) / r.height * kids.length)));
+    const L = kids[i]?.dataset.l; if (!L) return;
+    const rows = [...list.querySelectorAll('.rp-row[data-l]')];
+    const hit = rows.find((x) => x.dataset.l >= L) || rows[rows.length - 1];
+    if (hit) list.scrollTop = hit.offsetTop - list.offsetTop;
+  };
+  az.append(...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((l) => h('span', { 'data-l': l }, l)));
+  az.addEventListener('pointerdown', (e) => { e.preventDefault(); try { az.setPointerCapture(e.pointerId); } catch { /* egal */ } jump(e.clientY); const mv = (ev) => jump(ev.clientY); az.addEventListener('pointermove', mv); const up = () => { az.removeEventListener('pointermove', mv); az.removeEventListener('pointerup', up); az.removeEventListener('pointercancel', up); }; az.addEventListener('pointerup', up); az.addEventListener('pointercancel', up); });
+  return az;
+}
+const letterOf = (t) => { const c = String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().charAt(0).toUpperCase(); return c >= 'A' && c <= 'Z' ? c : '#'; };
+function renderLibPanel(p, focusSearch = false) {
+  p.className = 'rp-wide';
+  const search = h('input', { type: 'search', placeholder: 'Suchen: Titel, Komponist, ID …', autocomplete: 'off', 'aria-label': 'Noten suchen' });
+  let sort = settings.panelSort === 'recent' ? 'recent' : 'az';
   const list = h('div', { class: 'rp-list' });
-  const seg = h('div', { class: 'seg' });
+  const segBox = h('div', { class: 'rp-seg-row' });
+  const wrap = h('div', { class: 'rp-listwrap' }, list);
   const draw = () => {
     const q = search.value.trim().toLowerCase();
     let arr = scores.filter((s) => matchesQuery(s, q));
     if (sort === 'recent') arr = arr.filter((s) => s.opened).sort((a, b) => b.opened - a.opened);
     else arr.sort((a, b) => collator.compare(a.title, b.title));
-    const LIMIT = 200;
-    list.replaceChildren(...arr.slice(0, LIMIT).map((s) => h('button', { type: 'button', class: `rp-row${R.score?.id === s.id ? ' current' : ''}`, onclick: () => openInReader([s.id], 0) },
-      h('div', { class: 'mini-thumb' }, s.thumb ? h('img', { src: s.thumb, alt: '' }) : null),
-      h('div', { class: 'grow' }, h('div', { class: 't' }, s.title), h('div', { class: 's' }, [s.ref, s.composer, metaLine(s)].filter(Boolean).join(' · '))))),
+    const LIMIT = sort === 'az' && !q ? 5000 : 300;
+    list.replaceChildren(...arr.slice(0, LIMIT).map((s) => h('div', { class: `rp-row${R.score?.id === s.id ? ' current' : ''}`, role: 'button', 'data-l': sort === 'az' ? letterOf(s.title) : null, onclick: () => { closePanel(); openInReader([s.id], 0); } },
+      h('div', { class: 'grow' }, h('div', { class: 't' }, s.title), s.composer ? h('div', { class: 's' }, s.composer) : null),
+      rpInfo(() => { closePanel(); editScore(s); }))),
       ...[arr.length > LIMIT ? h('div', { class: 'rp-more' }, `${arr.length - LIMIT} weitere, bitte Suche eingrenzen`) : null,
       !arr.length ? h('div', { class: 'rp-more' }, 'Nichts gefunden') : null].filter(Boolean));
-    seg.replaceChildren(...[['az', 'A–Z'], ['recent', 'Zuletzt gespielt']].map(([k, l]) => h('button', { type: 'button', class: sort === k ? 'on' : '', onclick: () => { sort = k; settings.panelSort = k; saveSettings(); draw(); } }, l)));
+    segBox.replaceChildren(rpSeg([['az', 'Titel'], ['recent', 'Zuletzt gespielt']], sort, (k) => { sort = k; settings.panelSort = k; saveSettings(); draw(); list.scrollTop = 0; }));
+    wrap.querySelector('.rp-az')?.remove();
+    if (sort === 'az' && !q && arr.length > 20) wrap.append(rpAZ(list));
+    const cur = list.querySelector('.rp-row.current');
+    if (cur && !q) requestAnimationFrame(() => { list.scrollTop = Math.max(0, cur.offsetTop - list.offsetTop - 60); });
   };
   search.addEventListener('input', draw);
   draw();
-  p.replaceChildren(h('div', { class: 'rp-head' }, h('div', { class: 'rp-title' }, `Noten (${scores.length})`), seg), h('div', { class: 'rp-search' }, search), list);
+  p.replaceChildren(
+    rpNav(rpLink('Übersicht', () => closeReader(), 'back'), rpLink('Bearbeiten', () => { const s = R.score; closePanel(); if (s) editScore(s); })),
+    h('div', { class: 'rp-big' }, 'Alle Noten', h('span', { class: 'rp-count' }, String(scores.length))),
+    segBox, h('div', { class: 'rp-search' }, search), wrap);
+  if (focusSearch) setTimeout(() => search.focus(), 60);
 }
 function renderSetPanel(p, sl) {
+  p.className = 'rp-wide';
   if (!sl) {
     const sorted = setlists.slice().sort((a, b) => collator.compare(a.name, b.name));
-    p.replaceChildren(h('div', { class: 'rp-head' }, h('div', { class: 'rp-title' }, 'Setlists'),
-      h('button', { type: 'button', class: 'btn small', onclick: () => { closeReader(); state.tab = 'setlists'; setTimeout(() => { $('.tabs button[data-tab=setlists]')?.click(); newSetlist(); }, 50); } }, icon('plus'), 'Neu')),
-      h('div', { class: 'rp-list' }, sorted.length ? sorted.map((x) => h('button', { type: 'button', class: `rp-row${R.setlist?.id === x.id ? ' current' : ''}`, onclick: () => renderSetPanel(p, x) },
-        h('div', { class: 'grow' }, h('div', { class: 't' }, x.name), h('div', { class: 's' }, `${x.items.length} ${x.items.length === 1 ? 'Stück' : 'Stücke'}`)), icon('chev')))
-        : h('div', { class: 'rp-more' }, 'Noch keine Setlists')));
+    p.replaceChildren(
+      rpNav(null, h('button', { type: 'button', class: 'rp-link', 'aria-label': 'Neue Setlist', onclick: () => { closeReader(); state.tab = 'setlists'; setTimeout(() => { $('.tabs button[data-tab=setlists]')?.click(); newSetlist(); }, 50); } }, icon('plus'))),
+      h('div', { class: 'rp-big' }, 'Setlists'),
+      h('div', { class: 'rp-listwrap' }, h('div', { class: 'rp-list' }, sorted.length ? sorted.map((x) => h('div', { class: `rp-row${R.setlist?.id === x.id ? ' current' : ''}`, role: 'button', onclick: () => renderSetPanel(p, x) },
+        h('div', { class: 'grow' }, h('div', { class: 't' }, x.name), h('div', { class: 's' }, `${x.items.length} ${x.items.length === 1 ? 'Stück' : 'Stücke'}`)), h('span', { class: 'rp-chev' }, icon('chev'))))
+        : h('div', { class: 'rp-more' }, 'Noch keine Setlists'))));
     return;
   }
-  const ids = sl.items.filter((id) => scoreById(id));
-  p.replaceChildren(h('div', { class: 'rp-head' },
-    h('button', { type: 'button', class: 'btn small', onclick: () => renderSetPanel(p, null) }, icon('back'), 'Setlists'),
-    h('div', { class: 'rp-title' }, sl.name),
-    h('button', { type: 'button', class: 'btn small primary', disabled: !ids.length, onclick: () => openInReader(ids, 0, { setlist: sl, fromStart: true }) }, icon('play'), 'Spielen')),
-    h('div', { class: 'rp-list' }, ids.map((id, i) => { const s = scoreById(id); return h('button', { type: 'button', class: `rp-row${R.setlist?.id === sl.id && R.qi === i ? ' current' : ''}`, onclick: () => openInReader(ids, i, { setlist: sl, fromStart: true }) },
-      h('span', { class: 'num' }, i + 1), h('div', { class: 'grow' }, h('div', { class: 't' }, s.title), h('div', { class: 's' }, [s.ref, s.composer].filter(Boolean).join(' · ')))); })));
+  const live = sl.items.filter((id) => scoreById(id));
+  let sort = settings.setPanelSort || 'manual';
+  const list = h('div', { class: 'rp-list' }), segBox = h('div', { class: 'rp-seg-row' });
+  const draw = () => {
+    let order = live.map((id, i) => ({ id, i, s: scoreById(id) }));
+    if (sort === 'title') order.sort((a, b) => collator.compare(a.s.title, b.s.title));
+    else if (sort === 'ref') order.sort((a, b) => collator.compare(String(a.s.ref || '~'), String(b.s.ref || '~')));
+    else if (sort === 'recent') order.sort((a, b) => (b.s.opened || 0) - (a.s.opened || 0));
+    else if (sort === 'shuffle') { for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; } }
+    const ids = order.map((o) => o.id);
+    list.replaceChildren(...order.map((o, k) => h('div', { class: `rp-row${R.setlist?.id === sl.id && R.score?.id === o.id ? ' current' : ''}`, role: 'button', onclick: () => { closePanel(); openInReader(ids, k, { setlist: sl, fromStart: true }); } },
+      h('div', { class: 'grow' }, h('div', { class: 't' }, o.s.title), h('div', { class: 's' }, [o.s.composer, sort === 'ref' && o.s.ref ? `ID ${o.s.ref}` : ''].filter(Boolean).join(' · '))),
+      rpInfo(() => { closePanel(); editScore(o.s); }))));
+    if (!order.length) list.append(h('div', { class: 'rp-more' }, 'Diese Setlist ist leer'));
+    segBox.replaceChildren(rpSeg([['manual', 'Manuell'], ['title', 'Titel'], ['ref', 'ID'], ['recent', 'Zuletzt'], ['shuffle', 'Zufällig']], sort, (k) => { sort = k; if (k !== 'shuffle') { settings.setPanelSort = k; saveSettings(); } draw(); }));
+    p.querySelector('.rp-play')?.replaceWith(playBtn(ids));
+  };
+  const playBtn = (ids) => h('button', { type: 'button', class: 'rp-link rp-play', disabled: !ids.length, onclick: () => { closePanel(); openInReader(ids, 0, { setlist: sl, fromStart: true }); } }, icon('play'), 'Spielen');
+  p.replaceChildren(
+    rpNav(rpLink('Setlists', () => renderSetPanel(p, null), 'back'), playBtn(live)),
+    h('div', { class: 'rp-big' }, sl.name), segBox, h('div', { class: 'rp-listwrap' }, list));
+  draw();
+  const cur = list.querySelector('.rp-row.current');
+  if (cur) requestAnimationFrame(() => { list.scrollTop = Math.max(0, cur.offsetTop - list.offsetTop - 60); });
+}
+// Lesezeichen: eigene Lesezeichen (score.bookmarks [{p, title}]), alle Seiten, Sprungmarken
+function renderMarksPanel(p) {
+  p.className = 'rp-wide';
+  const s = R.score; if (!s) return;
+  let tab = settings.marksTab || 'marks';
+  const list = h('div', { class: 'rp-list' }), segBox = h('div', { class: 'rp-seg-row' });
+  const go = (pg) => { closePanel(); R.page = Math.min(R.doc?.numPages || 1, Math.max(1, pg)); if (isTwoUp() && R.page % 2 === 0) R.page -= 1; renderSpread(); };
+  const n = R.doc?.numPages || s.pages || 1;
+  const draw = () => {
+    let rows = [];
+    if (tab === 'marks') {
+      const bm = (s.bookmarks || []).slice().sort((a, b) => a.p - b.p);
+      rows = bm.map((b) => h('div', { class: `rp-row${b.p === R.page ? ' current' : ''}`, role: 'button', onclick: () => go(b.p) },
+        h('div', { class: 'grow' }, h('div', { class: 't' }, b.title || `Seite ${b.p}`), h('div', { class: 's' }, `Seite ${b.p}`)),
+        h('span', { class: 'rp-info', role: 'button', 'aria-label': 'Lesezeichen entfernen', title: 'Entfernen', onclick: (e) => { e.stopPropagation(); s.bookmarks = (s.bookmarks || []).filter((x) => x !== b); db.put('scores', s); draw(); } }, icon('x'))));
+      if (!rows.length) rows = [h('div', { class: 'rp-more' }, 'Noch keine Lesezeichen. Mit + oben die aktuelle Seite merken.')];
+    } else if (tab === 'pages') {
+      for (let i = 1; i <= n; i++) rows.push(h('div', { class: `rp-row${i === R.page ? ' current' : ''}`, role: 'button', onclick: () => go(i) }, h('div', { class: 'grow' }, h('div', { class: 't' }, `Seite ${i}`), (R.annos.get(i) || []).length ? h('div', { class: 's' }, 'mit Anmerkungen') : null)));
+    } else {
+      for (const [pg, items] of [...R.annos.entries()].sort((a, b) => a[0] - b[0])) for (const it of items || []) if (it.t === 'link') {
+        rows.push(h('div', { class: 'rp-row', role: 'button', onclick: () => go(pg) }, h('div', { class: 'grow' }, h('div', { class: 't' }, it.label || `Sprungmarke nach Seite ${it.tp}`), h('div', { class: 's' }, `auf Seite ${pg}, springt nach Seite ${it.tp}`))));
+      }
+      if (!rows.length) rows = [h('div', { class: 'rp-more' }, 'Keine Sprungmarken. Anlegen beim Anmerken mit dem Sprung-Werkzeug.')];
+    }
+    list.replaceChildren(...rows);
+    segBox.replaceChildren(rpSeg([['marks', 'Lesezeichen'], ['pages', 'Seiten'], ['links', 'Sprungmarken']], tab, (k) => { tab = k; settings.marksTab = k; saveSettings(); draw(); }));
+    const cur = list.querySelector('.rp-row.current');
+    if (cur) requestAnimationFrame(() => { list.scrollTop = Math.max(0, cur.offsetTop - list.offsetTop - 60); });
+  };
+  p.replaceChildren(
+    rpNav(null, h('button', { type: 'button', class: 'rp-link', 'aria-label': 'Lesezeichen für diese Seite', title: 'Diese Seite als Lesezeichen', onclick: () => { addBookmark(); tab = 'marks'; draw(); } }, icon('plus'))),
+    h('div', { class: 'rp-big' }, 'Lesezeichen'), segBox, h('div', { class: 'rp-listwrap' }, list));
+  draw();
+}
+async function addBookmark() {
+  const s = R.score; if (!s) return;
+  s.bookmarks = Array.isArray(s.bookmarks) ? s.bookmarks : [];
+  if (s.bookmarks.some((b) => b.p === R.page)) { toast(`Seite ${R.page} ist schon ein Lesezeichen`); return; }
+  s.bookmarks.push({ p: R.page, title: `Seite ${R.page}` });
+  await db.put('scores', s);
+  toast(`Lesezeichen: Seite ${R.page}`);
+}
+async function shareCurrentPdf() {
+  const s = R.score; if (!s) return;
+  const f = await db.get('files', s.id);
+  if (!f?.data) { toast('PDF nicht gefunden'); return; }
+  const name = (s.file && /\.pdf$/i.test(s.file) ? s.file : `${s.title || 'Noten'}.pdf`).replace(/[\\/:*?"<>|]/g, '-');
+  await deliverFiles([new File([f.data], name, { type: 'application/pdf' })], s.title, '');
+}
+function renderMenuPanel(p, kind) {
+  p.className = 'rp-menu';
+  const row = (label, iconName, onclick, extra = {}) => h('button', { type: 'button', class: `rm-row${extra.danger ? ' danger' : ''}${extra.on ? ' on' : ''}`, onclick: () => { closePanel(); onclick(); } },
+    h('span', { class: 'rm-l' }, label), extra.on ? h('span', { class: 'rm-check' }, icon('check')) : null, h('span', { class: 'rm-ic' }, icon(iconName)));
+  const group = (...rows) => h('div', { class: 'rm-group' }, ...rows.filter(Boolean));
+  const s = R.score;
+  if (kind === 'more') {
+    const iconBtn = (iconName, label, onclick) => h('button', { type: 'button', class: 'rm-icbtn', 'aria-label': label, title: label, onclick: () => { closePanel(); onclick(); } }, icon(iconName));
+    p.replaceChildren(
+      h('div', { class: 'rm-icons' }, iconBtn('info', 'Infos und Bearbeiten', () => s && editScore(s)), iconBtn('book', 'Lesezeichen für diese Seite', addBookmark), iconBtn('share', 'PDF teilen', shareCurrentPdf)),
+      group(row('In der Übersicht zeigen', 'grid', closeReader)),
+      group(R.setlist && s && !R.setlist.items.includes(s.id) ? row(`Zu „${R.setlist.name}“ hinzufügen`, 'plus', async () => { const sl = setlists.find((x) => x.id === R.setlist.id); if (!sl) return; sl.items.push(s.id); await db.put('setlists', sl); toast(`Zu „${sl.name}“ hinzugefügt`); }) : null,
+        row('Zu einer Setlist hinzufügen …', 'list', () => s && addToSetlistDialog([s.id]))),
+      group(partsOf(s || {}).length > 1 ? row('Stimme wechseln …', 'parts', chooseParts) : null,
+        row('Zuschneiden und drehen', 'clefturn', () => { showChrome(true, false); cropEditor(R.score, R.page); })),
+      group(row('Löschen …', 'trash', async () => { if (!s) return; await deleteScore(s); if (!scoreById(s.id)) closeReader(); }, { danger: true })));
+  } else if (kind === 'tools') {
+    p.replaceChildren(
+      group(row('Metronom und Stimmgerät', 'metronome', () => practice.toggleTools()),
+        row('Musik zum Mitspielen', 'music', () => practice.toggleMusic()),
+        row('Üben: Aufnahme und Tagebuch', 'mic', () => practice.toggleUeben())),
+      group(row('Ansicht …', 'book', chooseView),
+        row('Nachtansicht', 'moon', () => { settings.night = nightOn() ? 'off' : 'on'; saveSettings(); applyNight(); }, { on: nightOn() }),
+        row('Zuschneiden und drehen', 'clefturn', () => { showChrome(true, false); cropEditor(R.score, R.page); })),
+      group(row('Auftrittsmodus', 'lock', () => setLocked(true))));
+  } else if (kind === 'sync') {
+    const g = group(row('Abgleich und Sicherung …', 'gear', () => openSettings('sync')));
+    p.replaceChildren(g);
+    nasCaps().then((c) => { if (c?.folder && p.classList.contains('rp-menu') && panelKind === 'sync') { g.append(row('Jetzt auf das NAS sichern', 'download', () => nasBackup())); placePanel(p, $('#r-sync')); } });
+  }
 }
 // Seitenvorschau beim Ziehen des Schiebereglers
 let previewTok = 0;
@@ -1841,11 +2003,12 @@ function updateReaderInfo() {
   const s = R.score;
   if (!s) return;
   $('#r-title').textContent = s.title;
-  $('#r-sub').textContent = [s.composer, metaLine(s), s.ref ? `ID ${s.ref}` : ''].filter(Boolean).join(' · ');
+  $('#r-sub').textContent = [s.composer, s.ref ? `ID ${s.ref}` : ''].filter(Boolean).join(' · ');
   $('#r-parts').hidden = partsOf(s).length < 2;
   const n = R.doc?.numPages || s.pages;
   const two = isTwoUp() && R.page < n;
   $('#r-page').textContent = two ? `${R.page}–${R.page + 1} / ${n}` : `${R.page} / ${n}`;
+  const rpg = $('#r-pg'); if (rpg) rpg.textContent = two ? `, Seite ${R.page}–${R.page + 1} von ${n}` : `, Seite ${R.page} von ${n}`;
   const ap = $('#a-page'); if (ap) ap.textContent = two ? `Seite ${R.page}–${R.page + 1} von ${n}` : `Seite ${R.page} von ${n}`;
   const slider = $('#r-slider');
   slider.max = n; slider.value = R.page; slider.disabled = n < 2;
@@ -2469,7 +2632,7 @@ function initZoom() {
   st.addEventListener('pointercancel', zoomUp, true);
   // Safari: eigene Zoom-Geste der Seite abfangen
   for (const t of ['gesturestart', 'gesturechange']) st.addEventListener(t, (e) => { if (R.annotate) e.preventDefault(); });
-  const chip = h('button', { type: 'button', id: 'zoom-chip', hidden: true, title: 'Zurück auf ganze Seite', onclick: () => zoomReset() }, h('span', {}, '100 %'), icon('close'));
+  const chip = h('button', { type: 'button', id: 'zoom-chip', hidden: true, title: 'Zurück auf ganze Seite', onclick: () => zoomReset() }, h('span', {}, '100 %'), icon('x'));
   $('#reader').append(chip);
   addEventListener('resize', () => zoomReset());
 }
@@ -4974,7 +5137,10 @@ function bindUI() {
   $('#a-next').addEventListener('click', () => goNext());
   $('#r-lib').addEventListener('click', () => togglePanel('lib'));
   $('#r-sets').addEventListener('click', () => togglePanel('sets'));
-  $('#reader').addEventListener('pointerdown', (e) => { if (panelKind && !e.target.closest('#r-panel, #r-lib, #r-sets, #dlg')) closePanel(); }, true);
+  for (const k of ['marks', 'sync', 'more', 'tools', 'search']) $(PANEL_BTNS[k]).addEventListener('click', () => togglePanel(k));
+  $('#r-gear').addEventListener('click', () => { closePanel(); chooseView(); });
+  addEventListener('resize', () => { if (panelKind) closePanel(); });
+  $('#reader').addEventListener('pointerdown', (e) => { if (panelKind && !e.target.closest('#r-panel, #dlg, ' + Object.values(PANEL_BTNS).join(', '))) closePanel(); }, true);
   $('#a-clear').addEventListener('click', clearPageAnnos);
   $('#a-delete').addEventListener('click', deleteSelected);
   $('#a-ruler').addEventListener('click', () => toggleRuler());
