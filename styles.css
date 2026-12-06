@@ -1018,3 +1018,10 @@ body.scanning { overflow: hidden; }
 
 /* 1.38: langes Drücken öffnet Anmerken, kein iOS-Kontextmenü */
 #stage { -webkit-touch-callout: none; }
+
+/* 1.39: Zoomen beim Anmerken */
+.page canvas.sharp { position: absolute; pointer-events: none; }
+#zoom-chip { position: absolute; left: 50%; bottom: calc(16px + var(--sab, 0px)); transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 6px;
+  padding: 7px 12px; border: 0; border-radius: 999px; background: rgba(40,40,42,.78); color: #fff; font: 600 14px/1 system-ui, -apple-system, sans-serif; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+#zoom-chip[hidden] { display: none; }
+#zoom-chip .ic, #zoom-chip svg { width: 16px; height: 16px; }

@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.38.0';
+const APP_VERSION = '1.39.0';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -1908,7 +1908,7 @@ async function getPageView(n, maxW, maxH) {
     // Anmerkungs-Ebene deckt die ganze Seite ab, deshalb Auflösung begrenzen
     let adpr = Math.min(dpr, 2);
     if (cssW * cssH * adpr * adpr > maxArea) adpr = Math.sqrt(maxArea / (cssW * cssH));
-    const view = { n, wrap, canvas, anno, cssW, cssH, dpr: adpr };
+    const view = { n, wrap, canvas, anno, cssW, cssH, dpr: adpr, pdf: { scale, offX, offY, adj: !!adj } };
     wrap.view = view;
     await drawAnnos(view);
     return view;
@@ -1947,6 +1947,7 @@ async function renderSpread({ scrollTo = 'top' } = {}) {
   catch (e) { console.error(e); if (token === R.renderToken) toast('Seite konnte nicht dargestellt werden'); return; }
   if (token !== R.renderToken) return;
   clearHalf();
+  zoomReset();
   $('#pages').replaceChildren(...views.map((v) => v.wrap));
   st.scrollTop = scrollTo === 'bottom' ? st.scrollHeight : 0;
   updateReaderInfo();
@@ -2357,8 +2358,124 @@ function initAnnoBarDrag() {
   }
   addEventListener('resize', () => placeAnnoBar());
 }
+
+/* 1.39: Beim Anmerken mit zwei Fingern zoomen und verschieben (wie forScore).
+   #pages bekommt translate+scale; pagePoint rechnet über getBoundingClientRect, Zeichnen passt also automatisch.
+   Nach dem Zoomen wird der sichtbare Ausschnitt scharf nachgezeichnet (canvas.sharp, nur dieser Ausschnitt, Speicher bleibt klein). */
+const ZOOM_MAX = 4;
+const Z = { s: 1, tx: 0, ty: 0, touches: new Map(), pinch: null, pan: null, sharpTok: 0, sharpTimer: 0 };
+function zoomApply() {
+  const pages = $('#pages');
+  pages.style.transformOrigin = '0 0';
+  pages.style.transform = Z.s > 1.001 ? `translate(${Z.tx}px, ${Z.ty}px) scale(${Z.s})` : '';
+  const chip = $('#zoom-chip');
+  if (chip) { chip.hidden = !(Z.s > 1.001 && R.annotate); chip.firstChild.textContent = `${Math.round(Z.s * 100)} %`; }
+}
+function zoomClamp() {
+  const pages = $('#pages'), W = pages.offsetWidth, H = pages.offsetHeight;
+  Z.s = Math.min(ZOOM_MAX, Math.max(1, Z.s));
+  if (Z.s <= 1.001) { Z.s = 1; Z.tx = 0; Z.ty = 0; return; }
+  Z.tx = Math.min(0, Math.max(W * (1 - Z.s), Z.tx));
+  Z.ty = Math.min(0, Math.max(H * (1 - Z.s), Z.ty));
+}
+function zoomReset() {
+  Z.s = 1; Z.tx = 0; Z.ty = 0; Z.pinch = null; Z.pan = null;
+  clearSharp(); zoomApply();
+}
+function clearSharp() {
+  Z.sharpTok++; clearTimeout(Z.sharpTimer);
+  for (const c of $$('#pages canvas.sharp')) { c.width = c.height = 0; c.parentNode.removeChild(c); }
+}
+function scheduleSharp() { clearTimeout(Z.sharpTimer); Z.sharpTimer = setTimeout(sharpen, 220); }
+async function sharpen() {
+  if (Z.s <= 1.001 || !R.doc) return;
+  const tok = ++Z.sharpTok, s = Z.s;
+  const sr = $('#stage').getBoundingClientRect();
+  for (const wrap of $$('#pages .page')) {
+    const v = wrap.view; if (!v?.pdf || v.pdf.adj) continue;
+    const r = wrap.getBoundingClientRect();
+    const L = Math.max(r.left, sr.left), T = Math.max(r.top, sr.top), Rr = Math.min(r.right, sr.right), B = Math.min(r.bottom, sr.bottom);
+    if (Rr - L < 4 || B - T < 4) continue;
+    const lx = (L - r.left) / s, ly = (T - r.top) / s, lw = (Rr - L) / s, lh = (B - T) / s;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    if (lw * s * lh * s * dpr * dpr > 9e6) dpr = Math.sqrt(9e6 / (lw * s * lh * s));
+    const k = s * dpr;
+    const c = h('canvas', { class: 'sharp' });
+    c.width = Math.ceil(lw * k); c.height = Math.ceil(lh * k);
+    c.style.cssText = `left:${lx}px;top:${ly}px;width:${lw}px;height:${lh}px;inset:auto;`;
+    try {
+      const page = await R.doc.getPage(v.n);
+      const vp = page.getViewport({ scale: v.pdf.scale * k, offsetX: -(v.pdf.offX + lx) * k, offsetY: -(v.pdf.offY + ly) * k });
+      await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+    } catch (e) { console.warn('scharf', e); c.width = c.height = 0; continue; }
+    if (tok !== Z.sharpTok || !wrap.isConnected) { c.width = c.height = 0; return; }
+    for (const old of wrap.querySelectorAll('canvas.sharp')) { old.width = old.height = 0; old.parentNode.removeChild(old); }
+    wrap.insertBefore(c, v.anno);
+  }
+}
+const zoomCentroid = () => { const p = [...Z.touches.values()]; return { x: (p[0].x + p[1].x) / 2, y: (p[0].y + p[1].y) / 2, d: Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) || 1 }; };
+function zoomOrigin() { const r = $('#pages').getBoundingClientRect(); return { x: r.left - Z.tx, y: r.top - Z.ty }; }
+function abortDrawingForZoom() {
+  const d = drawing; if (!d) return;
+  drawing = null;
+  if (d.before && (d.stroke || d.erase || String(d.mode || '').startsWith('create'))) R.annos.set(d.view.n, d.before);
+  paintAnnos(d.view);
+}
+function zoomDown(e) {
+  if (!R.annotate || e.pointerType !== 'touch') return;
+  Z.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (Z.touches.size === 2) {
+    abortDrawingForZoom();
+    const c = zoomCentroid();
+    Z.pinch = { c, s0: Z.s, tx0: Z.tx, ty0: Z.ty, o: zoomOrigin() };
+    Z.pan = null; clearSharp();
+    e.stopImmediatePropagation(); e.preventDefault();
+  } else if (Z.touches.size === 1 && R.sawPen && Z.s > 1.001) {
+    // mit Pencil: ein Finger verschiebt den Ausschnitt
+    Z.pan = { x: e.clientX, y: e.clientY, tx0: Z.tx, ty0: Z.ty, id: e.pointerId };
+    e.stopImmediatePropagation(); e.preventDefault();
+  } else if (Z.touches.size > 2) { e.stopImmediatePropagation(); }
+}
+function zoomMove(e) {
+  if (!Z.touches.has(e.pointerId)) return;
+  Z.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (Z.pinch && Z.touches.size >= 2) {
+    const c = zoomCentroid(), p = Z.pinch;
+    Z.s = Math.min(ZOOM_MAX, Math.max(1, p.s0 * c.d / p.c.d));
+    // Punkt unter den Fingern bleibt unter den Fingern
+    const px = (p.c.x - p.o.x - p.tx0) / p.s0, py = (p.c.y - p.o.y - p.ty0) / p.s0;
+    Z.tx = c.x - p.o.x - px * Z.s; Z.ty = c.y - p.o.y - py * Z.s;
+    zoomClamp(); zoomApply();
+    e.stopImmediatePropagation(); e.preventDefault();
+  } else if (Z.pan && e.pointerId === Z.pan.id) {
+    Z.tx = Z.pan.tx0 + e.clientX - Z.pan.x; Z.ty = Z.pan.ty0 + e.clientY - Z.pan.y;
+    zoomClamp(); zoomApply();
+    e.stopImmediatePropagation(); e.preventDefault();
+  }
+}
+function zoomUp(e) {
+  if (!Z.touches.has(e.pointerId)) return;
+  Z.touches.delete(e.pointerId);
+  const was = Z.pinch || (Z.pan && Z.pan.id === e.pointerId);
+  if (Z.pinch && Z.touches.size < 2) Z.pinch = null;
+  if (Z.pan && Z.pan.id === e.pointerId) Z.pan = null;
+  if (was) { e.stopImmediatePropagation(); if (!Z.pinch && !Z.pan) scheduleSharp(); }
+}
+function initZoom() {
+  const st = $('#stage');
+  st.addEventListener('pointerdown', zoomDown, true);
+  st.addEventListener('pointermove', zoomMove, true);
+  st.addEventListener('pointerup', zoomUp, true);
+  st.addEventListener('pointercancel', zoomUp, true);
+  // Safari: eigene Zoom-Geste der Seite abfangen
+  for (const t of ['gesturestart', 'gesturechange']) st.addEventListener(t, (e) => { if (R.annotate) e.preventDefault(); });
+  const chip = h('button', { type: 'button', id: 'zoom-chip', hidden: true, title: 'Zurück auf ganze Seite', onclick: () => zoomReset() }, h('span', {}, '100 %'), icon('close'));
+  $('#reader').append(chip);
+  addEventListener('resize', () => zoomReset());
+}
 function initPenPop() {
   initAnnoBarDrag();
+  initZoom();
   $('#a-color').addEventListener('click', () => { if ($('#pen-pop').hidden) openPenPop(); else closePenPop(); });
   $('#pp-done').addEventListener('click', closePenPop);
   for (const b of $$('#pp-kind button')) b.addEventListener('click', () => { R.tool = b.dataset.k; updateToolUI(); renderPenPop(); });
@@ -2937,6 +3054,7 @@ async function drawAnnos(view) {
 function setAnnotate(on) {
   if (on && settings.locked) { lockHint(); return; }
   R.annotate = on;
+  if (!on) zoomReset(); else zoomApply();
   $('#anno-bar').hidden = !on;
   $('#reader-top').hidden = on;
   $('#reader-bottom').hidden = on; // beim Anmerken ganze Seite frei, blättern über ‹ › in der Leiste
