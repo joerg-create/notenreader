@@ -1131,3 +1131,14 @@ body.scanning { overflow: hidden; }
   #anno-bar .anno-nav .btn.icon { width: 30px; }
   #a-page { white-space: nowrap; }
 }
+
+/* 1.42: Setlists in der Übersicht als schmale Liste (wie das Setlist-Fenster beim Lesen) */
+#view-setlists > * { max-width: 560px; }
+#view-setlists .list .row { min-height: 50px; padding: 6px 12px; gap: 8px; }
+#view-setlists .list .row .t { font-weight: 500; font-size: 15px; }
+#view-setlists .list .row .s { font-size: 12px; }
+#view-setlists .list .row .mini-thumb { display: none; }
+#view-setlists .list .row .btns .btn[aria-label="Nach oben"], #view-setlists .list .row .btns .btn[aria-label="Nach unten"] { display: none; }
+#view-setlists .list .row .btns .btn { background: transparent; border-color: transparent; color: var(--muted); }
+#view-setlists .list .row .num { width: 20px; font-size: 13px; }
+#view-setlists .list .row.current .t, #view-setlists .list .row.current .s { color: var(--accent); }

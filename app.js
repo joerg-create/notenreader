@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.41.1';
+const APP_VERSION = '1.42.0';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -1138,7 +1138,7 @@ function setlistDetail(sl) {
       h('span', { class: 'num' }, i + 1),
       h('div', { class: 'mini-thumb' }, s.thumb ? h('img', { src: s.thumb, alt: '' }) : null),
       h('div', { class: 'grow', onclick: () => playSetlist(sl, i) },
-        h('div', { class: 't' }, s.title), h('div', { class: 's' }, [s.ref, s.composer, metaLine(s)].filter(Boolean).join(' · ') || `${s.pages} Seiten`)),
+        h('div', { class: 't' }, s.title), h('div', { class: 's' }, [s.composer, s.ref ? `ID ${s.ref}` : ''].filter(Boolean).join(' · ') || `${s.pages} Seiten`)),
       h('div', { class: 'btns' },
         h('button', { class: 'btn icon small', 'aria-label': 'Nach oben', disabled: i === 0, onclick: () => move(i, -1) }, icon('up')),
         h('button', { class: 'btn icon small', 'aria-label': 'Nach unten', disabled: i === sl.items.length - 1, onclick: () => move(i, 1) }, icon('down')),
