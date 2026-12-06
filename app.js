@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.41.0';
+const APP_VERSION = '1.41.1';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -2009,7 +2009,7 @@ function updateReaderInfo() {
   const two = isTwoUp() && R.page < n;
   $('#r-page').textContent = two ? `${R.page}–${R.page + 1} / ${n}` : `${R.page} / ${n}`;
   const rpg = $('#r-pg'); if (rpg) rpg.textContent = two ? `, Seite ${R.page}–${R.page + 1} von ${n}` : `, Seite ${R.page} von ${n}`;
-  const ap = $('#a-page'); if (ap) ap.textContent = two ? `Seite ${R.page}–${R.page + 1} von ${n}` : `Seite ${R.page} von ${n}`;
+  const ap = $('#a-page'); if (ap) ap.textContent = innerWidth < 560 ? (two ? `${R.page}–${R.page + 1} / ${n}` : `${R.page} / ${n}`) : two ? `Seite ${R.page}–${R.page + 1} von ${n}` : `Seite ${R.page} von ${n}`;
   const slider = $('#r-slider');
   slider.max = n; slider.value = R.page; slider.disabled = n < 2;
   const nav = $('#setlist-nav');

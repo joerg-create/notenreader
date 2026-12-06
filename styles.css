@@ -1120,3 +1120,14 @@ body.scanning { overflow: hidden; }
 /* 1.41: Zoomen auch beim Lesen */
 #stage:not(.scroll), #stage.zoomed { touch-action: none; }
 #reader:not(.chrome-hidden) #reader-bottom:not([hidden]) ~ #zoom-chip { bottom: calc(96px + var(--sab, 0px)); }
+
+/* 1.41.1: Anmerken-Kopfzeile passt aufs iPhone */
+@media (max-width: 560px) {
+  #anno-bar .anno-head { gap: 4px; min-width: 0; }
+  #anno-bar .anno-head .ab-grip:last-child { display: none; }
+  #anno-bar .anno-head .ab-grip { width: 26px; }
+  #anno-bar .anno-head .btn.small { padding-left: 10px; padding-right: 10px; }
+  #anno-bar .anno-nav { min-width: 0; flex: 1 1 auto; justify-content: center; }
+  #anno-bar .anno-nav .btn.icon { width: 30px; }
+  #a-page { white-space: nowrap; }
+}
