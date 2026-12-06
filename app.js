@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.42.0';
+const APP_VERSION = '1.42.1';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -2566,7 +2566,7 @@ async function sharpen() {
     const k = s * dpr;
     const c = h('canvas', { class: 'sharp' });
     c.width = Math.ceil(lw * k); c.height = Math.ceil(lh * k);
-    c.style.cssText = `left:${lx}px;top:${ly}px;width:${lw}px;height:${lh}px;inset:auto;`;
+    c.style.cssText = `inset:auto;left:${lx}px;top:${ly}px;width:${lw}px;height:${lh}px;`;
     try {
       const page = await R.doc.getPage(v.n);
       const vp = page.getViewport({ scale: v.pdf.scale * k, offsetX: -(v.pdf.offX + lx) * k, offsetY: -(v.pdf.offY + ly) * k });
