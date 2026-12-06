@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.40.0';
+const APP_VERSION = '1.41.0';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -2532,7 +2532,8 @@ function zoomApply() {
   pages.style.transformOrigin = '0 0';
   pages.style.transform = Z.s > 1.001 ? `translate(${Z.tx}px, ${Z.ty}px) scale(${Z.s})` : '';
   const chip = $('#zoom-chip');
-  if (chip) { chip.hidden = !(Z.s > 1.001 && R.annotate); chip.firstChild.textContent = `${Math.round(Z.s * 100)} %`; }
+  if (chip) { chip.hidden = !(Z.s > 1.001); chip.firstChild.textContent = `${Math.round(Z.s * 100)} %`; }
+  $('#stage')?.classList.toggle('zoomed', Z.s > 1.001);
 }
 function zoomClamp() {
   const pages = $('#pages'), W = pages.offsetWidth, H = pages.offsetHeight;
@@ -2585,14 +2586,19 @@ function abortDrawingForZoom() {
   paintAnnos(d.view);
 }
 function zoomDown(e) {
-  if (!R.annotate || e.pointerType !== 'touch') return;
+  // 1.41: auch beim normalen Lesen (vor allem iPhone)
+  if (e.pointerType !== 'touch' || $('#reader').hidden || settings.locked) return;
   Z.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (Z.touches.size === 2) {
+    clearTimeout(longPress.timer); gesture = null;
     abortDrawingForZoom();
     const c = zoomCentroid();
     Z.pinch = { c, s0: Z.s, tx0: Z.tx, ty0: Z.ty, o: zoomOrigin() };
     Z.pan = null; clearSharp();
     e.stopImmediatePropagation(); e.preventDefault();
+  } else if (Z.touches.size === 1 && Z.s > 1.001 && !R.annotate) {
+    // Lesen im Zoom: ein Finger verschiebt; ein Tipp ohne Bewegung blättert wie gewohnt
+    Z.pan = { x: e.clientX, y: e.clientY, tx0: Z.tx, ty0: Z.ty, id: e.pointerId, read: true, moved: false };
   } else if (Z.touches.size === 1 && R.sawPen && Z.s > 1.001) {
     // mit Pencil: ein Finger verschiebt den Ausschnitt
     Z.pan = { x: e.clientX, y: e.clientY, tx0: Z.tx, ty0: Z.ty, id: e.pointerId };
@@ -2611,6 +2617,10 @@ function zoomMove(e) {
     zoomClamp(); zoomApply();
     e.stopImmediatePropagation(); e.preventDefault();
   } else if (Z.pan && e.pointerId === Z.pan.id) {
+    if (Z.pan.read && !Z.pan.moved) {
+      if (Math.hypot(e.clientX - Z.pan.x, e.clientY - Z.pan.y) < 8) return;
+      Z.pan.moved = true; gesture = null; clearTimeout(longPress.timer);
+    }
     Z.tx = Z.pan.tx0 + e.clientX - Z.pan.x; Z.ty = Z.pan.ty0 + e.clientY - Z.pan.y;
     zoomClamp(); zoomApply();
     e.stopImmediatePropagation(); e.preventDefault();
@@ -2619,7 +2629,7 @@ function zoomMove(e) {
 function zoomUp(e) {
   if (!Z.touches.has(e.pointerId)) return;
   Z.touches.delete(e.pointerId);
-  const was = Z.pinch || (Z.pan && Z.pan.id === e.pointerId);
+  const was = Z.pinch || (Z.pan && Z.pan.id === e.pointerId && (!Z.pan.read || Z.pan.moved));
   if (Z.pinch && Z.touches.size < 2) Z.pinch = null;
   if (Z.pan && Z.pan.id === e.pointerId) Z.pan = null;
   if (was) { e.stopImmediatePropagation(); if (!Z.pinch && !Z.pan) scheduleSharp(); }
@@ -2631,7 +2641,22 @@ function initZoom() {
   st.addEventListener('pointerup', zoomUp, true);
   st.addEventListener('pointercancel', zoomUp, true);
   // Safari: eigene Zoom-Geste der Seite abfangen
-  for (const t of ['gesturestart', 'gesturechange']) st.addEventListener(t, (e) => { if (R.annotate) e.preventDefault(); });
+  // Safari-Gesten als Ersatz, falls die Zwei-Finger-Pointer nicht ankommen (z. B. Ansicht „Breite füllen“)
+  st.addEventListener('gesturestart', (e) => {
+    e.preventDefault();
+    if (Z.pinch || $('#reader').hidden || settings.locked) return;
+    clearTimeout(longPress.timer); gesture = null; abortDrawingForZoom();
+    Z.g = { s0: Z.s, tx0: Z.tx, ty0: Z.ty, c: { x: e.clientX, y: e.clientY }, o: zoomOrigin() }; clearSharp();
+  });
+  st.addEventListener('gesturechange', (e) => {
+    e.preventDefault();
+    const g = Z.g; if (!g || Z.pinch) return;
+    Z.s = Math.min(ZOOM_MAX, Math.max(1, g.s0 * e.scale));
+    const px = (g.c.x - g.o.x - g.tx0) / g.s0, py = (g.c.y - g.o.y - g.ty0) / g.s0;
+    Z.tx = g.c.x - g.o.x - px * Z.s; Z.ty = g.c.y - g.o.y - py * Z.s;
+    zoomClamp(); zoomApply();
+  });
+  st.addEventListener('gestureend', (e) => { e.preventDefault(); if (Z.g) { Z.g = null; scheduleSharp(); } });
   const chip = h('button', { type: 'button', id: 'zoom-chip', hidden: true, title: 'Zurück auf ganze Seite', onclick: () => zoomReset() }, h('span', {}, '100 %'), icon('x'));
   $('#reader').append(chip);
   addEventListener('resize', () => zoomReset());
@@ -3217,7 +3242,7 @@ async function drawAnnos(view) {
 function setAnnotate(on) {
   if (on && settings.locked) { lockHint(); return; }
   R.annotate = on;
-  if (!on) zoomReset(); else zoomApply();
+  zoomApply();
   $('#anno-bar').hidden = !on;
   $('#reader-top').hidden = on;
   $('#reader-bottom').hidden = on; // beim Anmerken ganze Seite frei, blättern über ‹ › in der Leiste

@@ -1116,3 +1116,7 @@ body.scanning { overflow: hidden; }
 #r-panel .rm-icbtn .ic, #r-panel .rm-row .ic { width: 21px; height: 21px; }
 #r-panel .rm-row .rm-ic { color: inherit; opacity: .9; }
 @media (max-width: 500px) { #r-gear { display: none; } .fs-bar .fs-side .btn.icon { width: 34px; } }
+
+/* 1.41: Zoomen auch beim Lesen */
+#stage:not(.scroll), #stage.zoomed { touch-action: none; }
+#reader:not(.chrome-hidden) #reader-bottom:not([hidden]) ~ #zoom-chip { bottom: calc(96px + var(--sab, 0px)); }
