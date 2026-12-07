@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.42.1';
+const APP_VERSION = '1.42.2';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -1243,6 +1243,8 @@ async function pickScores(sl) {
         const i = chosen.indexOf(s.id);
         if (i >= 0) chosen.splice(i, 1); else chosen.push(s.id);
         marks(); updateInfo();
+        // 1.42.2: nach dem Antippen gleich das nächste Stück suchen können (Text markiert, Tippen ersetzt ihn)
+        if (search.value) { try { search.focus({ preventScroll: true }); search.select(); } catch { /* egal */ } }
       } },
         h('span', { class: 'pick-mark' }, k >= 0 ? String(k + 1) : ''),
         h('div', { class: 'grow' }, h('div', { class: 't' }, s.title), h('div', { class: 's note' }, [s.ref, s.composer].filter(Boolean).join(' · '))),
@@ -1251,6 +1253,9 @@ async function pickScores(sl) {
   };
   const marks = () => { for (const row of listEl.children) { const k = chosen.indexOf(row.dataset.id); row.classList.toggle('on', k >= 0); row.firstChild.textContent = k >= 0 ? String(k + 1) : ''; } };
   search.addEventListener('input', draw);
+  // Eingabetaste/„Suchen“ auf der Tastatur darf das Fenster nicht abschicken (sonst kommt nur ein Stück hinzu)
+  search.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); search.blur(); } });
+  search.setAttribute('enterkeyhint', 'done');
   const allBtn = h('button', { type: 'button', class: 'btn small', onclick: () => { for (const s of shown) if (!chosen.includes(s.id)) chosen.push(s.id); draw(); updateInfo(); } }, 'Alle Treffer');
   const noneBtn = h('button', { type: 'button', class: 'btn small', onclick: () => { chosen.length = 0; draw(); updateInfo(); } }, 'Keine');
   draw();
