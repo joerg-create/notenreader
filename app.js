@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.42.2';
+const APP_VERSION = '1.43.0';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -1265,10 +1265,18 @@ async function pickScores(sl) {
     actions: [{ label: 'Abbrechen', value: null }, { label: 'Hinzufügen', value: 'ok', primary: true }],
     onOpen: () => updateInfo(),
   });
-  if (r !== 'ok' || !chosen.length) return;
+  if (r !== 'ok' || !chosen.length) return 0;
   sl.items.push(...chosen);
   await db.put('setlists', sl);
   renderSetlists();
+  // läuft diese Setlist gerade in der Leseansicht: neue Stücke gleich mitnehmen
+  if (R.setlist?.id === sl.id && !$('#reader').hidden) {
+    const cur = R.queue[R.qi];
+    R.queue = sl.items.filter((id) => scoreById(id));
+    R.qi = Math.max(0, R.queue.indexOf(cur));
+    updateReaderInfo();
+  }
+  return chosen.length;
 }
 
 function playSetlist(sl, index) {
@@ -1867,7 +1875,14 @@ function renderSetPanel(p, sl) {
   };
   const playBtn = (ids) => h('button', { type: 'button', class: 'rp-link rp-play', disabled: !ids.length, onclick: () => { closePanel(); openInReader(ids, 0, { setlist: sl, fromStart: true }); } }, icon('play'), 'Spielen');
   p.replaceChildren(
-    rpNav(rpLink('Setlists', () => renderSetPanel(p, null), 'back'), playBtn(live)),
+    rpNav(rpLink('Setlists', () => renderSetPanel(p, null), 'back'),
+      h('button', { type: 'button', class: 'rp-link', 'aria-label': 'Stücke hinzufügen', title: 'Stücke hinzufügen', onclick: async () => {
+        const btn = $('#r-sets'); closePanel();
+        const n = await pickScores(sl);
+        if (n) toast(`${n} ${n === 1 ? 'Stück' : 'Stücke'} hinzugefügt`);
+        if (!$('#reader').hidden) { togglePanel('sets'); renderSetPanel($('#r-panel'), sl); placePanel($('#r-panel'), btn); }
+      } }, icon('plus')),
+      playBtn(live)),
     h('div', { class: 'rp-big' }, sl.name), segBox, h('div', { class: 'rp-listwrap' }, list));
   draw();
   const cur = list.querySelector('.rp-row.current');
