@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.43.0';
+const APP_VERSION = '1.44.0';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -1133,7 +1133,7 @@ function setlistDetail(sl) {
   const items = sl.items.map((id, i) => {
     const s = scoreById(id);
     if (!s) return null;
-    return h('div', { class: `row${i === curIdx ? ' current' : ''}`, 'data-i': i },
+    return addSwipeRemove(h('div', { class: `row${i === curIdx ? ' current' : ''}`, 'data-i': i },
       h('span', { class: 'sl-grip', 'aria-label': 'Ziehen zum Verschieben', title: 'Ziehen zum Verschieben', onpointerdown: (e) => startDrag(e) }, icon('grip')),
       h('span', { class: 'num' }, i + 1),
       h('div', { class: 'mini-thumb' }, s.thumb ? h('img', { src: s.thumb, alt: '' }) : null),
@@ -1142,7 +1142,7 @@ function setlistDetail(sl) {
       h('div', { class: 'btns' },
         h('button', { class: 'btn icon small', 'aria-label': 'Nach oben', disabled: i === 0, onclick: () => move(i, -1) }, icon('up')),
         h('button', { class: 'btn icon small', 'aria-label': 'Nach unten', disabled: i === sl.items.length - 1, onclick: () => move(i, 1) }, icon('down')),
-        h('button', { class: 'btn icon small', 'aria-label': 'Aus Setlist entfernen', onclick: () => { sl.items.splice(i, 1); save(); renderSetlists(); } }, icon('x'))));
+        h('button', { class: 'btn icon small', 'aria-label': 'Aus Setlist entfernen', onclick: () => removeFromSetlist(sl, i) }, icon('x')))), () => removeFromSetlist(sl, i));
   });
   function move(i, d) {
     const [x] = sl.items.splice(i, 1);
@@ -1279,6 +1279,75 @@ async function pickScores(sl) {
   return chosen.length;
 }
 
+/* 1.44: Zeile nach links wischen → rotes „Entfernen“ (wie iOS). Weit durchwischen entfernt sofort. */
+let swipeOpen = null;
+function closeSwipe(except) {
+  if (swipeOpen && swipeOpen !== except) { swipeOpen.style.transform = ''; swipeOpen.classList.remove('swiped'); }
+  if (swipeOpen !== except) swipeOpen = null;
+}
+function addSwipeRemove(row, onRemove, label = 'Entfernen') {
+  const W = 96;
+  row.classList.add('swipe-row');
+  const act = h('button', { type: 'button', class: 'swipe-act', tabindex: '-1', onclick: (e) => { e.stopPropagation(); e.preventDefault(); swipeOpen = null; onRemove(); } }, label);
+  row.append(act);
+  let g = null, suppress = 0;
+  row.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.target.closest('.sl-grip, .swipe-act')) return;
+    closeSwipe(row);
+    g = { x: e.clientX, y: e.clientY, id: e.pointerId, base: row.classList.contains('swiped') ? -W : 0, on: false };
+  });
+  row.addEventListener('pointermove', (e) => {
+    if (!g || e.pointerId !== g.id) return;
+    const dx = e.clientX - g.x, dy = e.clientY - g.y;
+    if (!g.on) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { g = null; return; }
+      if (Math.abs(dx) < 12) return;
+      g.on = true; row.classList.add('swiping');
+      try { row.setPointerCapture(e.pointerId); } catch { /* egal */ }
+    }
+    e.preventDefault();
+    const t = Math.min(0, g.base + dx);
+    row.style.transform = `translateX(${t}px)`;
+    g.t = t;
+  });
+  const end = (e) => {
+    if (!g || e.pointerId !== g.id) return;
+    const was = g; g = null;
+    if (!was.on) return;
+    row.classList.remove('swiping');
+    suppress = Date.now();
+    const t = was.t ?? 0;
+    if (t < -Math.max(180, row.offsetWidth * 0.55)) { row.style.transform = `translateX(${-row.offsetWidth}px)`; setTimeout(onRemove, 160); return; }
+    if (t < -W / 2) { row.style.transform = `translateX(${-W}px)`; row.classList.add('swiped'); swipeOpen = row; }
+    else { row.style.transform = ''; row.classList.remove('swiped'); if (swipeOpen === row) swipeOpen = null; }
+  };
+  row.addEventListener('pointerup', end);
+  row.addEventListener('pointercancel', end);
+  // Antippen nach dem Wischen öffnet nicht das Stück; Antippen einer offenen Zeile schließt sie
+  row.addEventListener('click', (e) => {
+    if (e.target.closest('.swipe-act')) return;
+    if (Date.now() - suppress < 350 || row.classList.contains('swiped')) { e.stopPropagation(); e.preventDefault(); closeSwipe(); row.style.transform = ''; row.classList.remove('swiped'); }
+  }, true);
+  return row;
+}
+document.addEventListener('pointerdown', (e) => { if (swipeOpen && !swipeOpen.contains(e.target)) closeSwipe(); }, true);
+// Stück nur aus der Setlist nehmen (Noten bleiben in der Bibliothek)
+async function removeFromSetlist(sl, idx) {
+  const id = sl.items[idx]; if (id == null) return;
+  sl.items.splice(idx, 1);
+  await db.put('setlists', sl);
+  renderSetlists();
+  if (R.setlist?.id === sl.id && !$('#reader').hidden) {
+    const cur = R.queue[R.qi];
+    R.queue = sl.items.filter((x) => scoreById(x));
+    const i = R.queue.indexOf(cur);
+    R.qi = i >= 0 ? i : Math.min(R.qi, Math.max(0, R.queue.length - 1));
+    updateReaderInfo();
+  }
+  const s = scoreById(id);
+  toast(`„${s?.title || 'Stück'}“ aus „${sl.name}“ entfernt`);
+}
 function playSetlist(sl, index) {
   const ids = sl.items.filter((id) => scoreById(id));
   if (!ids.length) return;
@@ -1860,15 +1929,16 @@ function renderSetPanel(p, sl) {
   let sort = settings.setPanelSort || 'manual';
   const list = h('div', { class: 'rp-list' }), segBox = h('div', { class: 'rp-seg-row' });
   const draw = () => {
-    let order = live.map((id, i) => ({ id, i, s: scoreById(id) }));
+    const slIdx = sl.items.map((id, i) => [id, i]).filter(([id]) => scoreById(id)).map((x) => x[1]);
+    let order = live.map((id, i) => ({ id, i, si: slIdx[i], s: scoreById(id) }));
     if (sort === 'title') order.sort((a, b) => collator.compare(a.s.title, b.s.title));
     else if (sort === 'ref') order.sort((a, b) => collator.compare(String(a.s.ref || '~'), String(b.s.ref || '~')));
     else if (sort === 'recent') order.sort((a, b) => (b.s.opened || 0) - (a.s.opened || 0));
     else if (sort === 'shuffle') { for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; } }
     const ids = order.map((o) => o.id);
-    list.replaceChildren(...order.map((o, k) => h('div', { class: `rp-row${R.setlist?.id === sl.id && R.score?.id === o.id ? ' current' : ''}`, role: 'button', onclick: () => { closePanel(); openInReader(ids, k, { setlist: sl, fromStart: true }); } },
+    list.replaceChildren(...order.map((o, k) => addSwipeRemove(h('div', { class: `rp-row${R.setlist?.id === sl.id && R.score?.id === o.id ? ' current' : ''}`, role: 'button', onclick: () => { closePanel(); openInReader(ids, k, { setlist: sl, fromStart: true }); } },
       h('div', { class: 'grow' }, h('div', { class: 't' }, o.s.title), h('div', { class: 's' }, [o.s.composer, sort === 'ref' && o.s.ref ? `ID ${o.s.ref}` : ''].filter(Boolean).join(' · '))),
-      rpInfo(() => { closePanel(); editScore(o.s); }))));
+      rpInfo(() => { closePanel(); editScore(o.s); })), async () => { await removeFromSetlist(sl, o.si); const pnl = $('#r-panel'); if (!pnl.hidden) { renderSetPanel(pnl, sl); placePanel(pnl, $('#r-sets')); } })));
     if (!order.length) list.append(h('div', { class: 'rp-more' }, 'Diese Setlist ist leer'));
     segBox.replaceChildren(rpSeg([['manual', 'Manuell'], ['title', 'Titel'], ['ref', 'ID'], ['recent', 'Zuletzt'], ['shuffle', 'Zufällig']], sort, (k) => { sort = k; if (k !== 'shuffle') { settings.setPanelSort = k; saveSettings(); } draw(); }));
     p.querySelector('.rp-play')?.replaceWith(playBtn(ids));

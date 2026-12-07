@@ -1142,3 +1142,10 @@ body.scanning { overflow: hidden; }
 #view-setlists .list .row .btns .btn { background: transparent; border-color: transparent; color: var(--muted); }
 #view-setlists .list .row .num { width: 20px; font-size: 13px; }
 #view-setlists .list .row.current .t, #view-setlists .list .row.current .s { color: var(--accent); }
+
+/* 1.44: In Setlists nach links wischen = aus der Setlist entfernen */
+.swipe-row { position: relative; touch-action: pan-y; transition: transform .18s ease; }
+.swipe-row.swiping { transition: none; }
+.swipe-row .swipe-act { position: absolute; top: 0; bottom: 0; right: -96px; width: 96px; border: 0; border-radius: 0; background: #ff3b30; color: #fff; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+#r-panel .rp-list { overflow-x: hidden; }
+#view-setlists .list { overflow: hidden; }
