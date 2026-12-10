@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.45.1';
+const APP_VERSION = '1.46.0';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -3075,7 +3075,7 @@ const TEXT_FONTS = [
 ];
 const TEXT_SIZES = [[0.016, 'Sehr klein'], [0.022, 'Klein'], [0.03, 'Mittel'], [0.04, 'Groß'], [0.055, 'Sehr groß'], [0.075, 'Riesig']];
 function textFontCss(f, px) { return (TEXT_FONTS.find(([k]) => k === f) || TEXT_FONTS[0])[2](px); }
-function textStyle() { return { f: settings.textFont || 'kursiv', s: settings.textSize || 0.03 }; }
+function textStyle() { return { f: settings.textFont || 'kursiv', s: settings.textSize || 0.03, c: settings.textColor || '#111' }; }
 // Schrift/Größe gelten für neue Texte und für einen gerade ausgewählten Text
 function initTextStyle() {
   const fs = $('#a-text-font'), ss = $('#a-text-size');
@@ -3094,12 +3094,30 @@ function initTextStyle() {
     }
   };
   fs.addEventListener('change', change); ss.addEventListener('change', change);
+  // 1.46: Textfarbe (Jörgs Wunsch), gilt für neue Texte und den ausgewählten Text
+  const cb = $('#a-text-color'), pop = $('#text-colors');
+  const setSw = (c) => { cb.style.setProperty('--tc', c); for (const b of pop.children) b.classList.toggle('on', b.dataset.c === c); };
+  pop.replaceChildren(...PEN_COLORS.map(([c, name]) => h('button', { type: 'button', class: 'tc-sw', 'data-c': c, style: `background:${c}`, 'aria-label': name, title: name, onclick: () => {
+    settings.textColor = c; saveSettings(); setSw(c); pop.hidden = true;
+    const sel = R.sel;
+    if (sel && sel.item.t === 'text') {
+      const before = snapshot(sel.n);
+      sel.item.c = c;
+      pushUndo({ n: sel.n, strokes: before }); saveAnnos(sel.n);
+      const v = viewOfPage(sel.n); if (v) paintAnnos(v);
+    }
+  } })));
+  cb.addEventListener('click', () => { pop.hidden = !pop.hidden; });
+  document.addEventListener('pointerdown', (e) => { if (!pop.hidden && !e.target.closest('#text-colors, #a-text-color')) pop.hidden = true; }, true);
+  setSw(textStyle().c);
+  syncTextStyle.setSw = setSw;
 }
 function syncTextStyle(item) {
   const fs = $('#a-text-font'), ss = $('#a-text-size');
   if (!fs || !item || item.t !== 'text') return;
   fs.value = item.f || 'kursiv';
   ss.value = String(TEXT_SIZES.reduce((a, b) => (Math.abs(b[0] - item.s) < Math.abs(a[0] - item.s) ? b : a))[0]);
+  syncTextStyle.setSw?.(item.c || '#111');
 }
 // Freier Text: Feld unten, Text kommt mitten auf die sichtbare Seite und ist danach ausgewählt (verschiebbar)
 function placeTextBar() {
@@ -3132,7 +3150,7 @@ function initTextBar() {
     const cx = (Math.max(r.left, 0) + Math.min(r.right, innerWidth)) / 2, cy = (Math.max(r.top, 0) + Math.min(r.bottom, innerHeight)) / 2;
     const x = Math.min(0.85, Math.max(0.02, (cx - r.left) / r.width - 0.08)), y = Math.min(0.95, Math.max(0.05, (cy - r.top) / r.height));
     const before = snapshot(view.n);
-    addItem(view, { t: 'text', txt, x, y, ...textStyle(), c: '#111' }, before);
+    addItem(view, { t: 'text', txt, x, y, ...textStyle() }, before);
     inp.value = ''; inp.blur();
     toast('Text zum Verschieben mit dem Finger ziehen');
   });
@@ -3749,7 +3767,7 @@ async function onDrawDown(e) {
     const txt = R.presetText || inp.value.trim();
     if (!txt) { inp.focus(); return; }
     if (!R.presetText) { inp.value = ''; inp.blur(); }
-    const item = { t: 'text', txt, x, y, ...textStyle(), c: '#111' };
+    const item = { t: 'text', txt, x, y, ...textStyle() };
     addItem(view, item, before);
     return;
   }
