@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.46.0';
+const APP_VERSION = '1.46.1';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -809,7 +809,7 @@ function jumpToLetter(l) {
     target = secs.find((s) => AZ.indexOf(s.dataset.letter) >= i) || secs[secs.length - 1];
   }
   if (!target) return;
-  const top = target.getBoundingClientRect().top + window.scrollY - $('.topbar').offsetHeight + 1;
+  const top = target.getBoundingClientRect().top + window.scrollY - $('.topbar').offsetHeight - ($('#lib-head')?.offsetHeight || 0) + 1;
   window.scrollTo(0, Math.max(0, top));
   const bubble = $('#az-bubble');
   bubble.textContent = l; bubble.hidden = false;
@@ -5421,6 +5421,11 @@ function bindUI() {
   const setTopH = () => document.documentElement.style.setProperty('--topbar-h', `${topbar.offsetHeight}px`);
   setTopH();
   if (window.ResizeObserver) new ResizeObserver(setTopH).observe(topbar);
+  // 1.46.1: Suche, Filter und Anzahl bleiben beim Blättern stehen (Jörgs Wunsch)
+  const libHead = $('#lib-head');
+  const setHeadH = () => document.documentElement.style.setProperty('--libhead-h', `${libHead.offsetHeight}px`);
+  setHeadH();
+  if (window.ResizeObserver) new ResizeObserver(setHeadH).observe(libHead);
   const sort = $('#sort');
   sort.value = settings.sort;
   sort.addEventListener('change', () => { settings.sort = sort.value; saveSettings(); renderLibrary(); });

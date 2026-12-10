@@ -388,7 +388,7 @@ label.btn.pick { position: relative; cursor: pointer; }
 .lib-count { color: var(--muted); font-size: 13px; margin: -8px 0 8px; }
 .lib-group { margin-bottom: 10px; }
 .group-head {
-  position: sticky; top: var(--topbar-h, 64px); z-index: 3; margin: 0 -4px 8px; padding: 6px 4px;
+  position: sticky; top: calc(var(--topbar-h, 64px) + var(--libhead-h, 0px)); z-index: 3; margin: 0 -4px 8px; padding: 6px 4px;
   background: var(--bg); font-size: 15px; font-weight: 700; display: flex; align-items: baseline; gap: 8px;
   border-bottom: 1px solid var(--line);
 }
@@ -1208,3 +1208,9 @@ body.scanning { overflow: hidden; }
 #text-colors[hidden] { display: none; }
 #text-colors .tc-sw { width: 40px; height: 40px; border-radius: 50%; border: 1px solid rgba(0,0,0,.2); cursor: pointer; padding: 0; }
 #text-colors .tc-sw.on { box-shadow: 0 0 0 3px #fff, 0 0 0 5px var(--accent, #1fa8e0); }
+
+/* 1.46.1: Kopf der Notenliste (Suche, Filter, Anzahl) bleibt fest */
+.lib-head { position: sticky; top: var(--topbar-h, 64px); z-index: 4; background: var(--bg);
+  margin: 0 calc(-16px - var(--sar)) 0 calc(-16px - var(--sal)); padding: 1px calc(16px + var(--sar)) 0 calc(16px + var(--sal)); }
+.lib-head .toolbar { margin: 12px 0; }
+.lib-head .lib-count { margin: -4px 0 6px; }
