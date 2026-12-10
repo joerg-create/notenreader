@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.45.0';
+const APP_VERSION = '1.45.1';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -1451,11 +1451,11 @@ function editSetlist(sl, onDone) {
     const q = search.value.trim().toLowerCase();
     shown = scores.filter((s) => matchesQuery(s, q)).sort((a, b) => collator.compare(a.title, b.title));
     const LIMIT = q ? 400 : 5000;
-    right.replaceChildren(...shown.slice(0, LIMIT).map((s) => h('div', { class: 'sle-row pick rp-row', role: 'button', 'data-id': s.id, 'data-l': letterOf(s.title), onclick: (e) => { add([s.id]); const r = e.currentTarget; r.classList.add('flash'); setTimeout(() => r.classList.remove('flash'), 350); } },
+    right.replaceChildren(...[...shown.slice(0, LIMIT).map((s) => h('div', { class: 'sle-row pick rp-row', role: 'button', 'data-id': s.id, 'data-l': letterOf(s.title), onclick: (e) => { add([s.id]); const r = e.currentTarget; r.classList.add('flash'); setTimeout(() => r.classList.remove('flash'), 350); } },
       h('span', { class: 'sle-dot', 'aria-hidden': 'true' }),
       h('div', { class: 'grow' }, h('div', { class: 't' }, s.title), s.composer ? h('div', { class: 's' }, s.composer) : null))),
       shown.length > LIMIT ? h('div', { class: 'sle-empty' }, `${shown.length - LIMIT} weitere, bitte Suche eingrenzen`) : null,
-      !shown.length ? h('div', { class: 'sle-empty' }, 'Nichts gefunden') : null);
+      !shown.length ? h('div', { class: 'sle-empty' }, 'Nichts gefunden') : null].filter(Boolean));
     markRight();
     rightWrap.querySelector('.rp-az')?.remove();
     if (!q && shown.length > 20) rightWrap.append(rpAZ(right));
