@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.44.0';
+const APP_VERSION = '1.45.0';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -1042,7 +1042,7 @@ async function addToSetlistDialog(ids) {
   const body = h('div', {},
     setlists.length ? h('div', { class: 'menu' }, setlists.slice().sort((a, b) => collator.compare(a.name, b.name)).map((sl) =>
       h('button', { type: 'button', class: 'btn', onclick: () => $('#dlg').closeWith('sl:' + sl.id) }, icon('list'),
-        sl.name, h('span', { class: 'note', style: 'margin-left:auto' }, ids.length === 1 && sl.items.includes(ids[0]) ? 'schon enthalten' : `${sl.items.length}`)))) : null,
+        sl.name, h('span', { class: 'note', style: 'margin-left:auto' }, ids.length === 1 && sl.items.includes(ids[0]) ? 'schon enthalten' : `${slCount(sl)}`)))) : null,
     h('div', { class: 'section-title' }, 'Neue Setlist'),
     h('label', { class: 'field' }, nameInput));
   const r = await dialog({
@@ -1338,15 +1338,210 @@ async function removeFromSetlist(sl, idx) {
   sl.items.splice(idx, 1);
   await db.put('setlists', sl);
   renderSetlists();
-  if (R.setlist?.id === sl.id && !$('#reader').hidden) {
-    const cur = R.queue[R.qi];
-    R.queue = sl.items.filter((x) => scoreById(x));
-    const i = R.queue.indexOf(cur);
-    R.qi = i >= 0 ? i : Math.min(R.qi, Math.max(0, R.queue.length - 1));
-    updateReaderInfo();
-  }
+  syncQueue(sl);
   const s = scoreById(id);
-  toast(`„${s?.title || 'Stück'}“ aus „${sl.name}“ entfernt`);
+  toast(`„${isPh(id) ? phName(id) : s?.title || 'Stück'}“ aus „${sl.name}“ entfernt`);
+}
+/* 1.45: Platzhalter in Setlists ('ph:<Name>' als Eintrag in sl.items, werden beim Spielen übersprungen)
+   und Bearbeiten-Ansicht wie bei forScore: links die Setlist (Entfernen, Ziehgriff), rechts alle Noten zum Antippen. */
+const PH = 'ph:';
+const isPh = (x) => typeof x === 'string' && x.startsWith(PH);
+const phName = (x) => x.slice(PH.length);
+const slCount = (sl) => sl.items.filter((x) => !isPh(x)).length;
+const stLabel = (n) => `${n} ${n === 1 ? 'Stück' : 'Stücke'}`;
+function syncQueue(sl) {
+  if (R.setlist?.id !== sl.id || $('#reader').hidden) return;
+  const cur = R.queue[R.qi];
+  R.queue = sl.items.filter((x) => scoreById(x));
+  const i = R.queue.indexOf(cur);
+  R.qi = i >= 0 ? i : Math.min(R.qi, Math.max(0, R.queue.length - 1));
+  updateReaderInfo();
+}
+async function saveSetlist(sl) {
+  await db.put('setlists', sl);
+  syncQueue(sl);
+}
+async function askPlaceholder(title, value) {
+  const inp = h('input', { value, autocomplete: 'off', enterkeyhint: 'done', 'aria-label': 'Name des Platzhalters' });
+  const r = await dialog({
+    title, body: inp,
+    actions: [{ label: 'Abbrechen', value: null }, { label: 'OK', value: 'ok', primary: true }],
+    onOpen: () => { inp.focus(); inp.select(); },
+  });
+  const v = inp.value.trim();
+  return r === 'ok' && v ? v : null;
+}
+async function askSetlistName(title, value = '', okLabel = 'OK') {
+  const inp = h('input', { value, placeholder: 'z. B. Probe Donnerstag', autocomplete: 'off', enterkeyhint: 'done', 'aria-label': 'Name der Setlist' });
+  const r = await dialog({
+    title, body: inp,
+    actions: [{ label: 'Abbrechen', value: null }, { label: okLabel, value: 'ok', primary: true }],
+    onOpen: () => { inp.focus(); inp.select(); },
+  });
+  const v = inp.value.trim();
+  return r === 'ok' && v ? v : null;
+}
+async function createSetlistInPlace() {
+  const name = await askSetlistName('Neue Setlist', '', 'Anlegen');
+  if (!name) return null;
+  const sl = { id: uid(), name, items: [], created: Date.now() };
+  setlists.push(sl);
+  await db.put('setlists', sl);
+  return sl;
+}
+async function deleteSetlist(sl) {
+  if (!await confirmDialog(`„${sl.name}“ löschen?`, 'Die Setlist wird gelöscht. Die Noten selbst bleiben erhalten.')) return false;
+  if (sl.sid) addTomb('set', sl.sid);
+  await db.del('setlists', sl.id);
+  setlists = setlists.filter((x) => x !== sl);
+  if (R.setlist?.id === sl.id) { R.setlist = null; updateReaderInfo(); }
+  toast(`Setlist „${sl.name}“ gelöscht`);
+  return true;
+}
+function editSetlist(sl, onDone) {
+  $('#sl-edit')?.remove();
+  const left = h('div', { class: 'sle-list' });
+  const right = h('div', { class: 'sle-list' });
+  const rightWrap = h('div', { class: 'sle-listwrap' }, right);
+  const head = h('button', { type: 'button', class: 'sle-name', title: 'Setlist umbenennen' });
+  const search = h('input', { type: 'search', placeholder: 'Suchen: Titel, Komponist, ID …', autocomplete: 'off', enterkeyhint: 'done', 'aria-label': 'Noten suchen' });
+  search.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); search.blur(); } });
+  const save = () => saveSetlist(sl);
+  const drawHead = () => head.replaceChildren(h('span', { class: 'sle-nm' }, sl.name),
+    h('span', { class: 'sle-cnt' }, `${stLabel(slCount(sl))}${sl.items.length > slCount(sl) ? `, ${sl.items.length - slCount(sl)} Platzhalter` : ''}`), icon('edit'));
+  head.onclick = async () => {
+    const n = await askSetlistName('Setlist umbenennen', sl.name);
+    if (n && n !== sl.name) { sl.name = n; await save(); drawHead(); }
+  };
+  const removeAt = async (i) => { sl.items.splice(i, 1); await save(); drawLeft(); markRight(); };
+  const renamePh = async (i) => {
+    const n = await askPlaceholder('Platzhalter umbenennen', phName(sl.items[i]));
+    if (n) { sl.items[i] = PH + n; await save(); drawLeft(); }
+  };
+  const grip = () => h('span', { class: 'sle-grip', 'aria-label': 'Ziehen zum Verschieben', title: 'Ziehen zum Verschieben', onpointerdown: startDrag }, icon('grip'));
+  const delBtn = (label, i) => h('button', { type: 'button', class: 'sle-del', 'aria-label': label, title: 'Entfernen', onclick: () => removeAt(i) });
+  function drawLeft(scrollEnd = false) {
+    left.replaceChildren(...sl.items.map((id, i) => {
+      if (isPh(id)) {
+        return h('div', { class: 'sle-row ph', 'data-i': i }, delBtn(`Platzhalter „${phName(id)}“ entfernen`, i),
+          h('div', { class: 'grow', role: 'button', title: 'Umbenennen', onclick: () => renamePh(i) }, h('div', { class: 't' }, phName(id)), h('div', { class: 's' }, 'Platzhalter')),
+          grip());
+      }
+      const s = scoreById(id);
+      return h('div', { class: `sle-row${s ? '' : ' missing'}`, 'data-i': i }, delBtn(`„${s?.title || 'Stück'}“ entfernen`, i),
+        h('div', { class: 'grow' }, h('div', { class: 't' }, s ? s.title : 'Stück fehlt'), s?.composer ? h('div', { class: 's' }, s.composer) : null),
+        grip());
+    }));
+    if (!sl.items.length) left.append(h('div', { class: 'sle-empty' }, 'Noch leer. Rechts Stücke antippen oder unten einen Platzhalter anlegen.'));
+    drawHead();
+    if (scrollEnd) requestAnimationFrame(() => { left.scrollTop = left.scrollHeight; });
+  }
+  const add = async (ids) => {
+    if (!ids.length) return;
+    sl.items.push(...ids);
+    await save();
+    drawLeft(true); markRight();
+  };
+  function markRight() {
+    const inSet = new Set(sl.items);
+    for (const r of right.querySelectorAll('.sle-row[data-id]')) r.classList.toggle('in', inSet.has(r.dataset.id));
+  }
+  let shown = [];
+  function drawRight() {
+    const q = search.value.trim().toLowerCase();
+    shown = scores.filter((s) => matchesQuery(s, q)).sort((a, b) => collator.compare(a.title, b.title));
+    const LIMIT = q ? 400 : 5000;
+    right.replaceChildren(...shown.slice(0, LIMIT).map((s) => h('div', { class: 'sle-row pick rp-row', role: 'button', 'data-id': s.id, 'data-l': letterOf(s.title), onclick: (e) => { add([s.id]); const r = e.currentTarget; r.classList.add('flash'); setTimeout(() => r.classList.remove('flash'), 350); } },
+      h('span', { class: 'sle-dot', 'aria-hidden': 'true' }),
+      h('div', { class: 'grow' }, h('div', { class: 't' }, s.title), s.composer ? h('div', { class: 's' }, s.composer) : null))),
+      shown.length > LIMIT ? h('div', { class: 'sle-empty' }, `${shown.length - LIMIT} weitere, bitte Suche eingrenzen`) : null,
+      !shown.length ? h('div', { class: 'sle-empty' }, 'Nichts gefunden') : null);
+    markRight();
+    rightWrap.querySelector('.rp-az')?.remove();
+    if (!q && shown.length > 20) rightWrap.append(rpAZ(right));
+  }
+  search.addEventListener('input', drawRight);
+  // Ziehen am Griff: Zeile folgt dem Finger, die anderen rücken nach
+  function startDrag(e) {
+    const row = e.currentTarget.closest('.sle-row');
+    const rows = [...left.querySelectorAll('.sle-row')];
+    const from = rows.indexOf(row);
+    if (from < 0) return;
+    e.preventDefault();
+    const rects = rows.map((r) => r.getBoundingClientRect());
+    const hgt = rects[from].height, y0 = e.clientY, st0 = left.scrollTop;
+    const box = left.getBoundingClientRect();
+    let to = from, lastY = e.clientY, timer = 0;
+    row.classList.add('dragging'); left.classList.add('sorting');
+    const update = () => {
+      const ds = left.scrollTop - st0, dy = lastY - y0 + ds;
+      row.style.transform = `translateY(${dy}px)`;
+      const mid = rects[from].top + hgt / 2 + dy;
+      to = from;
+      for (let k = 0; k < rects.length; k++) {
+        const c = rects[k].top + rects[k].height / 2;
+        if (k < from && mid < c) { to = k; break; }
+        if (k > from && mid > c) to = k;
+      }
+      rows.forEach((r, k) => {
+        if (k === from) return;
+        let sh = 0;
+        if (from < to && k > from && k <= to) sh = -hgt;
+        if (from > to && k >= to && k < from) sh = hgt;
+        r.style.transform = sh ? `translateY(${sh}px)` : '';
+      });
+    };
+    const tick = () => {
+      // am Rand mitscrollen, auch wenn der Finger stillhält
+      const v = lastY > box.bottom - 50 ? 10 : lastY < box.top + 50 ? -10 : 0;
+      if (v) { left.scrollTop += v; update(); }
+      timer = requestAnimationFrame(tick);
+    };
+    timer = requestAnimationFrame(tick);
+    const onMove = (ev) => { lastY = ev.clientY; update(); };
+    const onUp = async () => {
+      cancelAnimationFrame(timer);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      row.classList.remove('dragging'); left.classList.remove('sorting');
+      const st = left.scrollTop;
+      if (to !== from) {
+        const [x] = sl.items.splice(from, 1);
+        sl.items.splice(to, 0, x);
+        await save();
+      }
+      drawLeft(); left.scrollTop = st;
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  }
+  const done = () => { el.remove(); onDone?.(); };
+  const curScore = !$('#reader').hidden ? R.score : null;
+  const el = h('div', { id: 'sl-edit', role: 'dialog', 'aria-label': `Setlist „${sl.name}“ bearbeiten` },
+    h('div', { class: 'sle-top' },
+      h('div', { class: 'sle-top-l' }, head),
+      h('button', { type: 'button', class: 'sle-done', onclick: done }, 'Fertig')),
+    h('div', { class: 'sle-cols' },
+      h('section', { class: 'sle-col sle-left' }, h('div', { class: 'sle-sub' }, 'Reihenfolge'), h('div', { class: 'sle-listwrap' }, left)),
+      h('section', { class: 'sle-col sle-right' }, h('div', { class: 'sle-sub' }, 'Alle Noten', h('span', { class: 'sle-hint' }, 'antippen zum Hinzufügen')),
+        h('div', { class: 'sle-search' }, search), rightWrap)),
+    h('div', { class: 'sle-foot' },
+      h('button', { type: 'button', disabled: !curScore, title: curScore ? `„${curScore.title}“ hinzufügen` : 'Kein Stück geöffnet', onclick: () => curScore && add([curScore.id]) }, icon('plus'), 'Aktuell'),
+      h('button', { type: 'button', onclick: async () => {
+        const n = await askPlaceholder('Platzhalter hinzufügen', `Block ${sl.items.filter(isPh).length + 1}`);
+        if (n) add([PH + n]);
+      } }, icon('plus'), 'Platzhalter'),
+      h('button', { type: 'button', onclick: async () => {
+        const ids = shown.map((s) => s.id).filter((id) => !sl.items.includes(id));
+        if (!ids.length) { toast('Alle angezeigten Stücke sind schon drin'); return; }
+        if (ids.length > 1 && !await confirmDialog(`${stLabel(ids.length)} hinzufügen?`, search.value.trim() ? `Alle ${stLabel(ids.length)} aus der Suche werden angehängt.` : `Alle ${stLabel(ids.length)} der Bibliothek werden angehängt.`, 'Hinzufügen')) return;
+        add(ids);
+      } }, icon('plus'), 'Alle')));
+  document.body.append(el);
+  drawLeft(); drawRight();
+  return el;
 }
 function playSetlist(sl, index) {
   const ids = sl.items.filter((id) => scoreById(id));
@@ -1913,46 +2108,61 @@ function renderLibPanel(p, focusSearch = false) {
     segBox, h('div', { class: 'rp-search' }, search), wrap);
   if (focusSearch) setTimeout(() => search.focus(), 60);
 }
+function reopenSetPanel(sl) {
+  if ($('#reader').hidden) return;
+  if (panelKind !== 'sets') togglePanel('sets');
+  const pn = $('#r-panel');
+  renderSetPanel(pn, sl);
+  placePanel(pn, $('#r-sets'));
+}
 function renderSetPanel(p, sl) {
   p.className = 'rp-wide';
   if (!sl) {
     const sorted = setlists.slice().sort((a, b) => collator.compare(a.name, b.name));
     p.replaceChildren(
-      rpNav(null, h('button', { type: 'button', class: 'rp-link', 'aria-label': 'Neue Setlist', onclick: () => { closeReader(); state.tab = 'setlists'; setTimeout(() => { $('.tabs button[data-tab=setlists]')?.click(); newSetlist(); }, 50); } }, icon('plus'))),
+      rpNav(null, h('button', { type: 'button', class: 'rp-link', 'aria-label': 'Neue Setlist', title: 'Neue Setlist', onclick: async () => {
+        closePanel();
+        const x = await createSetlistInPlace();
+        if (!x) { reopenSetPanel(null); return; }
+        editSetlist(x, () => reopenSetPanel(x));
+      } }, icon('plus'))),
       h('div', { class: 'rp-big' }, 'Setlists'),
-      h('div', { class: 'rp-listwrap' }, h('div', { class: 'rp-list' }, sorted.length ? sorted.map((x) => h('div', { class: `rp-row${R.setlist?.id === x.id ? ' current' : ''}`, role: 'button', onclick: () => renderSetPanel(p, x) },
-        h('div', { class: 'grow' }, h('div', { class: 't' }, x.name), h('div', { class: 's' }, `${x.items.length} ${x.items.length === 1 ? 'Stück' : 'Stücke'}`)), h('span', { class: 'rp-chev' }, icon('chev'))))
-        : h('div', { class: 'rp-more' }, 'Noch keine Setlists'))));
+      h('div', { class: 'rp-listwrap' }, h('div', { class: 'rp-list' }, sorted.length ? sorted.map((x) => addSwipeRemove(h('div', { class: `rp-row${R.setlist?.id === x.id ? ' current' : ''}`, role: 'button', onclick: () => renderSetPanel(p, x) },
+        h('div', { class: 'grow' }, h('div', { class: 't' }, x.name), h('div', { class: 's' }, stLabel(slCount(x)))), h('span', { class: 'rp-chev' }, icon('chev'))),
+      async () => { closePanel(); await deleteSetlist(x); reopenSetPanel(null); }, 'Löschen'))
+        : h('div', { class: 'rp-more' }, 'Noch keine Setlists. Mit + oben eine anlegen.'))));
     return;
   }
-  const live = sl.items.filter((id) => scoreById(id));
   let sort = settings.setPanelSort || 'manual';
   const list = h('div', { class: 'rp-list' }), segBox = h('div', { class: 'rp-seg-row' });
   const draw = () => {
-    const slIdx = sl.items.map((id, i) => [id, i]).filter(([id]) => scoreById(id)).map((x) => x[1]);
-    let order = live.map((id, i) => ({ id, i, si: slIdx[i], s: scoreById(id) }));
+    const entries = sl.items.map((id, si) => ({ id, si, ph: isPh(id), s: scoreById(id) })).filter((o) => o.ph || o.s);
+    const order = sort === 'manual' ? entries : entries.filter((o) => !o.ph);
     if (sort === 'title') order.sort((a, b) => collator.compare(a.s.title, b.s.title));
     else if (sort === 'ref') order.sort((a, b) => collator.compare(String(a.s.ref || '~'), String(b.s.ref || '~')));
     else if (sort === 'recent') order.sort((a, b) => (b.s.opened || 0) - (a.s.opened || 0));
     else if (sort === 'shuffle') { for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; } }
-    const ids = order.map((o) => o.id);
-    list.replaceChildren(...order.map((o, k) => addSwipeRemove(h('div', { class: `rp-row${R.setlist?.id === sl.id && R.score?.id === o.id ? ' current' : ''}`, role: 'button', onclick: () => { closePanel(); openInReader(ids, k, { setlist: sl, fromStart: true }); } },
-      h('div', { class: 'grow' }, h('div', { class: 't' }, o.s.title), h('div', { class: 's' }, [o.s.composer, sort === 'ref' && o.s.ref ? `ID ${o.s.ref}` : ''].filter(Boolean).join(' · '))),
-      rpInfo(() => { closePanel(); editScore(o.s); })), async () => { await removeFromSetlist(sl, o.si); const pnl = $('#r-panel'); if (!pnl.hidden) { renderSetPanel(pnl, sl); placePanel(pnl, $('#r-sets')); } })));
-    if (!order.length) list.append(h('div', { class: 'rp-more' }, 'Diese Setlist ist leer'));
-    segBox.replaceChildren(rpSeg([['manual', 'Manuell'], ['title', 'Titel'], ['ref', 'ID'], ['recent', 'Zuletzt'], ['shuffle', 'Zufällig']], sort, (k) => { sort = k; if (k !== 'shuffle') { settings.setPanelSort = k; saveSettings(); } draw(); }));
-    p.querySelector('.rp-play')?.replaceWith(playBtn(ids));
+    const ids = order.filter((o) => !o.ph).map((o) => o.id);
+    let k = 0;
+    list.replaceChildren(...order.map((o) => {
+      if (o.ph) return h('div', { class: 'rp-ph' }, phName(o.id));
+      const qi = k++;
+      return addSwipeRemove(h('div', { class: `rp-row${R.setlist?.id === sl.id && R.score?.id === o.id ? ' current' : ''}`, role: 'button', onclick: () => { closePanel(); openInReader(ids, qi, { setlist: sl, fromStart: true }); } },
+        h('div', { class: 'grow' }, h('div', { class: 't' }, o.s.title), h('div', { class: 's' }, [o.s.composer, sort === 'ref' && o.s.ref ? `ID ${o.s.ref}` : ''].filter(Boolean).join(' · '))),
+        rpInfo(() => { closePanel(); editScore(o.s); })), async () => { await removeFromSetlist(sl, o.si); const pnl = $('#r-panel'); if (!pnl.hidden) { renderSetPanel(pnl, sl); placePanel(pnl, $('#r-sets')); } });
+    }));
+    if (!order.length) list.append(h('div', { class: 'rp-more' }, 'Diese Setlist ist leer. Mit „Bearbeiten“ Stücke und Platzhalter hinzufügen.'));
+    segBox.replaceChildren(rpSeg([['manual', 'Manuell'], ['title', 'Titel'], ['ref', 'ID'], ['recent', 'Zuletzt'], ['shuffle', 'Zufällig']], sort, (key) => { sort = key; if (key !== 'shuffle') { settings.setPanelSort = key; saveSettings(); } draw(); }));
   };
-  const playBtn = (ids) => h('button', { type: 'button', class: 'rp-link rp-play', disabled: !ids.length, onclick: () => { closePanel(); openInReader(ids, 0, { setlist: sl, fromStart: true }); } }, icon('play'), 'Spielen');
   p.replaceChildren(
     rpNav(rpLink('Setlists', () => renderSetPanel(p, null), 'back'),
       h('button', { type: 'button', class: 'rp-link', 'aria-label': 'Stücke hinzufügen', title: 'Stücke hinzufügen', onclick: async () => {
-        const btn = $('#r-sets'); closePanel();
+        closePanel();
         const n = await pickScores(sl);
-        if (n) toast(`${n} ${n === 1 ? 'Stück' : 'Stücke'} hinzugefügt`);
-        if (!$('#reader').hidden) { togglePanel('sets'); renderSetPanel($('#r-panel'), sl); placePanel($('#r-panel'), btn); }
+        if (n) toast(`${stLabel(n)} hinzugefügt`);
+        reopenSetPanel(sl);
       } }, icon('plus')),
-      playBtn(live)),
+      h('button', { type: 'button', class: 'rp-link rp-edit', onclick: () => { closePanel(); editSetlist(sl, () => reopenSetPanel(sl)); } }, 'Bearbeiten')),
     h('div', { class: 'rp-big' }, sl.name), segBox, h('div', { class: 'rp-listwrap' }, list));
   draw();
   const cur = list.querySelector('.rp-row.current');
@@ -3841,7 +4051,7 @@ function onStageUp(e) {
 }
 
 document.addEventListener('keydown', (e) => {
-  if ($('#reader').hidden || $('#dlg').open) return;
+  if ($('#reader').hidden || $('#dlg').open || $('#sl-edit')) return;
   if (e.target.matches?.('input:not([type=range]), textarea, select')) return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key;
@@ -4759,7 +4969,7 @@ async function buildSyncFiles({ allPdf = false, since, onProgress, mark = true, 
     for (const f of SCORE_SYNC_FIELDS) o[f] = s[f] ?? null;
     return o;
   });
-  const outSets = setlists.map((sl) => ({ sid: sl.sid, name: sl.name, items: sl.items.map((id) => keyById.get(id)).filter(Boolean), mod: sl.mod || 0, created: sl.created }));
+  const outSets = setlists.map((sl) => ({ sid: sl.sid, name: sl.name, items: sl.items.map((id) => (isPh(id) ? id : keyById.get(id))).filter(Boolean), mod: sl.mod || 0, created: sl.created }));
   const outAnnos = [];
   for (const a of await db.all('annos')) {
     if (!a.strokes?.length) continue;
@@ -4930,7 +5140,7 @@ async function importSync(data, { quiet = false } = {}) {
     for (const r of data.setlists || []) {
       if (tombs().some((t) => t.k === 'set' && t.id === r.sid && t.at >= (r.mod || 0))) continue;
       let sl = setlists.find((x) => x.sid === r.sid) || setlists.find((x) => x.name.toLowerCase() === String(r.name).toLowerCase());
-      const items = r.items.map((k) => byKey.get(k)?.id).filter(Boolean);
+      const items = r.items.map((k) => (isPh(k) ? k : byKey.get(k)?.id)).filter(Boolean);
       if (!sl) {
         sl = { id: uid(), sid: r.sid, name: r.name, items, created: r.created || Date.now(), mod: r.mod || 0 };
         sl.sig = setSig(sl);
@@ -5144,6 +5354,7 @@ async function sendToInbox(ids) {
 
 /* ---------- Tabs ---------- */
 function setTab(tab) {
+  if (tab === 'setlists') tab = 'library'; // 1.45: Setlists nur noch in der Leseansicht
   state.tab = tab;
   for (const b of $$('.tabs button')) b.classList.toggle('active', b.dataset.tab === tab);
   $('#view-library').hidden = tab !== 'library';
@@ -5351,7 +5562,7 @@ window.notenreaderApp = {
   // Erfüllt, sobald Stücke, Setlists und Anmerkungen aus dem Speicher geladen sind
   ready: appReady,
   listScores: () => scores.map((s) => ({ id: s.id, size: s.size || 0, syncedIn: !!s.syncedIn })),
-  listSetlists: () => setlists.map((sl) => ({ id: sl.id, sid: sl.sid, name: sl.name, count: sl.items.length })),
+  listSetlists: () => setlists.map((sl) => ({ id: sl.id, sid: sl.sid, name: sl.name, count: slCount(sl) })),
   openSetlist: (id) => { const sl = setlists.find((x) => x.id === id || x.sid === id); if (!sl) return false; playSetlist(sl, 0); return true; },
   // Liefert die Abgleich-Dateien als JSON-Texte. since: nur PDFs von Stücken, die danach dazukamen (ms). mark: Zeitpunkt merken.
   // pdfIds: genau die PDFs dieser Stücke (für den häppchenweisen ersten Abgleich), Metadaten immer vollständig.

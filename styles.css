@@ -1149,3 +1149,55 @@ body.scanning { overflow: hidden; }
 .swipe-row .swipe-act { position: absolute; top: 0; bottom: 0; right: -96px; width: 96px; border: 0; border-radius: 0; background: #ff3b30; color: #fff; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 #r-panel .rp-list { overflow-x: hidden; }
 #view-setlists .list { overflow: hidden; }
+
+/* 1.45: Setlist bearbeiten (links Reihenfolge, rechts alle Noten) und Platzhalter */
+#r-panel .rp-ph { padding: 14px 16px 5px; font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); border-bottom: 1px solid var(--line); }
+#sl-edit { position: fixed; inset: 0; z-index: 80; display: flex; flex-direction: column; background: var(--bg); color: var(--text);
+  padding: var(--sat, 0px) var(--sar, 0px) 0 var(--sal, 0px); }
+#sl-edit .sle-top { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 6px 16px; background: var(--surface); border-bottom: 1px solid var(--line); }
+#sl-edit .sle-top-l { flex: 1; min-width: 0; }
+#sl-edit .sle-name { display: inline-flex; align-items: baseline; gap: 8px; max-width: 100%; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; padding: 4px 0; text-align: left; }
+#sl-edit .sle-nm { font-size: 20px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+#sl-edit .sle-cnt { font-size: 13px; color: var(--muted); white-space: nowrap; }
+#sl-edit .sle-name svg { width: 16px; height: 16px; color: var(--accent); flex: none; align-self: center; }
+#sl-edit .sle-done { border: 0; background: none; color: var(--accent); font: inherit; font-size: 18px; font-weight: 600; padding: 8px 4px; cursor: pointer; }
+#sl-edit .sle-cols { flex: 1; min-height: 0; display: flex; }
+#sl-edit .sle-col { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+#sl-edit .sle-left { border-right: 1px solid var(--line); }
+#sl-edit .sle-sub { display: flex; align-items: baseline; gap: 8px; padding: 10px 16px 6px; font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+#sl-edit .sle-hint { font-weight: 400; text-transform: none; letter-spacing: 0; }
+#sl-edit .sle-search { padding: 0 16px 8px; }
+#sl-edit .sle-search input { width: 100%; border-radius: 10px; border: 0; background: rgba(127,127,127,.18); color: inherit; padding: 8px 12px; font: inherit; }
+#sl-edit .sle-listwrap { position: relative; flex: 1; min-height: 0; display: flex; }
+#sl-edit .sle-list { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; padding-bottom: 12px; }
+#sl-edit .sle-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 16px; border-bottom: 1px solid var(--line); background: var(--bg); transition: transform .15s ease; }
+#sl-edit .sle-row .grow { flex: 1; min-width: 0; }
+#sl-edit .sle-row .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sl-edit .sle-row .s { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sl-edit .sle-row.missing .t { color: var(--muted); font-style: italic; }
+#sl-edit .sle-row.ph .t { color: var(--accent); text-transform: uppercase; letter-spacing: .05em; font-weight: 700; }
+#sl-edit .sle-row.ph .grow { cursor: pointer; }
+#sl-edit .sle-row.pick { cursor: pointer; padding-right: 30px; }
+#sl-edit .sle-row.pick.flash { background: color-mix(in srgb, var(--accent) 25%, var(--bg)); transition: none; }
+#sl-edit .sle-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+#sl-edit .sle-row.in .sle-dot { background: var(--accent); }
+#sl-edit .sle-del { flex: none; position: relative; width: 24px; height: 24px; border-radius: 50%; border: 0; background: #e5453a; cursor: pointer; padding: 0; }
+#sl-edit .sle-del::after { content: ''; position: absolute; left: 6px; right: 6px; top: 11px; height: 2px; border-radius: 1px; background: #fff; }
+#sl-edit .sle-grip { flex: none; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-right: -10px; color: var(--muted); cursor: grab; touch-action: none; }
+#sl-edit .sle-grip svg { width: 22px; height: 22px; }
+#sl-edit .sle-list.sorting .sle-row { transition: transform .15s ease; }
+#sl-edit .sle-list.sorting .sle-row.dragging { transition: none; position: relative; z-index: 2; background: var(--surface); box-shadow: 0 6px 20px rgba(0,0,0,.3); }
+#sl-edit .sle-empty { padding: 24px 16px; text-align: center; color: var(--muted); font-size: 14px; }
+#sl-edit .rp-az { position: absolute; right: 2px; top: 4px; bottom: 4px; width: 22px; display: flex; flex-direction: column; justify-content: space-between; align-items: center; font-size: 11px; font-weight: 600; color: var(--accent); touch-action: none; user-select: none; -webkit-user-select: none; }
+#sl-edit .sle-foot { display: flex; justify-content: center; gap: 12px; padding: 8px 16px calc(8px + var(--sab, 0px)); background: var(--surface); border-top: 1px solid var(--line); }
+#sl-edit .sle-foot button { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--accent); font: inherit; font-size: 16px; font-weight: 600; padding: 8px 14px; cursor: pointer; }
+#sl-edit .sle-foot button[disabled] { opacity: .4; cursor: default; }
+#sl-edit .sle-foot svg { width: 18px; height: 18px; }
+@media (max-width: 700px) {
+  #sl-edit .sle-cols { flex-direction: column; }
+  #sl-edit .sle-left { border-right: 0; border-bottom: 1px solid var(--line); flex: 1.1; }
+  #sl-edit .sle-sub { padding-top: 6px; }
+  #sl-edit .sle-foot { gap: 2px; }
+  #sl-edit .sle-cnt { display: none; }
+  #sl-edit .sle-foot button { padding: 8px 8px; font-size: 15px; }
+}
