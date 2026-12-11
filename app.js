@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.50.0';
+const APP_VERSION = '1.50.1';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -4707,7 +4707,12 @@ async function importBackupZip(file, progress) {
   let prefs = false;
   if (fresh && r.head.prefs) {
     for (const [k, v] of Object.entries(r.head.prefs)) if (typeof v === 'string') localStorage.setItem(k, v);
-    try { Object.assign(settings, JSON.parse(r.head.prefs['nr-settings'] || '{}')); } catch { /* egal */ }
+    // gerätebezogene Werte nicht mitnehmen
+    try {
+      const st = JSON.parse(r.head.prefs['nr-settings'] || '{}');
+      for (const k of ['deviceName', 'syncSince', 'syncLastExport', 'nasLast', 'nasLastInfo', 'nasError']) delete st[k];
+      Object.assign(settings, st); saveSettings();
+    } catch { /* egal */ }
     prefs = true;
   }
   return { ...r, files: r.files + todo.length, withoutPdf: r.pending.size, media, prefs };
