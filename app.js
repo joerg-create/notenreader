@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.48.0';
+const APP_VERSION = '1.48.1';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -4540,7 +4540,7 @@ async function importBackupStream(file, onProgress) {
     if (!ab.byteLength) throw new Error('Die Datei ließ sich nicht weiterlesen');
     off += ab.byteLength;
     buf = buf.slice(pos) + dec.decode(new Uint8Array(ab), { stream: true }); pos = 0;
-    onProgress?.(off, file.size);
+    onProgress?.(off, file.size, st);
     return true;
   };
   const isWs = (c) => c === 32 || c === 10 || c === 13 || c === 9;
@@ -4585,6 +4585,7 @@ async function importBackupStream(file, onProgress) {
   const pending = new Map();
   const st = { added: 0, annos: 0, sets: 0, files: 0 };
   const handle = async (key, el) => {
+    if (importCancel) throw new Error('abgebrochen');
     if (key === 'scores') { if (el?.id && !existing.has(el.id)) pending.set(el.id, el); }
     else if (key === 'setlists') { if (el?.id && !slIds.has(el.id)) { await db.put('setlists', el); st.sets++; } }
     else if (key === 'annos') { const id = String(el?.key || '').split('|')[0]; if (id && !existing.has(id)) { await db.put('annos', el); st.annos++; } }
@@ -4625,13 +4626,22 @@ async function importBackup(file) {
   if (!file) return;
   if (!file.size) { toast('Die Datei ist leer. Liegt sie noch nicht ganz auf dem Gerät (iCloud lädt noch)? Bitte in der Dateien-App einmal öffnen und dann erneut versuchen.', 9000); return; }
   const mb = Math.round(file.size / 1048576);
-  let lastPct = -1;
-  const progress = (o, n) => { const p = Math.floor(o / n * 100); if (p !== lastPct) { lastPct = p; toast(`Sicherung wird eingelesen … ${p} % (${mb} MB)`, 120000); } };
+  const fmtMB = (x) => (x < 10485760 ? (x / 1048576).toFixed(1).replace('.', ',') : String(Math.round(x / 1048576)));
+  // 1.48.1: Fortschrittsbalken statt Hinweiszeile (Jörgs Wunsch)
+  const progress = (o, n, st) => {
+    const p = Math.min(100, Math.floor(o / n * 100));
+    $('#progress-text').textContent = `Sicherung wird eingelesen … ${p} %`;
+    $('#progress-name').textContent = `${fmtMB(o)} von ${fmtMB(n)} MB${st?.added ? ` · ${st.added} ${st.added === 1 ? 'Stück' : 'Stücke'} übernommen` : ''}`;
+    $('#progress-bar').style.width = p + '%';
+  };
   let r;
+  importCancel = false;
+  showProgress(0, 0); progress(0, file.size || 1);
   try {
-    toast(`Sicherung wird eingelesen … (${mb} MB)`, 120000);
     r = await importBackupStream(file, progress);
   } catch (e) {
+    hideProgress();
+    if (importCancel) { importCancel = false; await loadData(); renderLibrary(); renderSetlists(); toast('Einlesen abgebrochen. Bereits übernommene Stücke bleiben, ein neuer Versuch ergänzt den Rest.', 7000); return; }
     if (e instanceof BackupFormatError && e.message === 'sync') {
       try { toast('Abgleich wird eingelesen …', 60000); await importSync(JSON.parse(await file.text())); } catch (e2) { console.error(e2); toast('Abgleich ging nicht: ' + (e2.message || e2), 8000); }
       return;
@@ -4641,6 +4651,7 @@ async function importBackup(file) {
     toast(e instanceof BackupFormatError ? `Die Datei „${file.name}“ ist keine vollständige Notenreader-Sicherung (${e.message}).` : `Einlesen abgebrochen: ${e.message || e}. Bereits eingelesene Stücke bleiben erhalten, ein zweiter Versuch ergänzt den Rest.`, 10000);
     return;
   }
+  hideProgress();
   await loadData();
   renderLibrary(); renderSetlists();
   if (r.head.format === 'nas-1') { toast('Das ist ein NAS-Stand ohne PDFs. Bitte unter Einstellungen → Abgleich und Sicherung „Vom NAS wiederherstellen“ nehmen.', 9000); return; }
