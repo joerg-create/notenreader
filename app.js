@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.46.1';
+const APP_VERSION = '1.47.0';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -4525,36 +4525,132 @@ async function importFiles2(files) {
   await showSyncSummary(total, { device, exported });
 }
 
-async function importBackup(file) {
-  try {
-    toast('Sicherung wird gelesen …', 60000);
-    const data = JSON.parse(await file.text());
-    if (data.app === 'Notenreader' && data.type === 'sync') { toast('Abgleich wird eingelesen …'); await importSync(data); return; }
-    if (data.app !== 'Notenreader' || !Array.isArray(data.scores)) throw new Error('Keine Notenreader-Sicherung');
-    const existing = new Set(scores.map((s) => s.id));
-    let added = 0;
-    for (const f of data.files || []) {
-      if (existing.has(f.id)) continue;
-      const s = data.scores.find((x) => x.id === f.id);
-      if (!s) continue;
-      const bin = Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0));
-      await db.put('files', { id: f.id, data: bin.buffer });
+/* 1.47: Sicherung stückweise einlesen. Eine Sicherung mit allen PDFs ist mehrere hundert MB groß; file.text() + JSON.parse
+   brauchten das Mehrfache an Speicher und scheiterten auf dem iPad. Jetzt wird die Datei in Häppchen gelesen und jedes
+   Stück, jede Anmerkung, jede PDF einzeln verarbeitet. Ergänzt nur, was auf dem Gerät fehlt. */
+class BackupFormatError extends Error {}
+async function importBackupStream(file, onProgress) {
+  const CH = window.__backupChunk || 4 * 1024 * 1024;
+  const dec = new TextDecoder();
+  let buf = '', pos = 0, off = 0, done = false;
+  const more = async () => {
+    if (done) return false;
+    if (off >= file.size) { buf = buf.slice(pos) + dec.decode(); pos = 0; done = true; return false; }
+    const ab = await file.slice(off, off + CH).arrayBuffer();
+    if (!ab.byteLength) throw new Error('Die Datei ließ sich nicht weiterlesen');
+    off += ab.byteLength;
+    buf = buf.slice(pos) + dec.decode(new Uint8Array(ab), { stream: true }); pos = 0;
+    onProgress?.(off, file.size);
+    return true;
+  };
+  const isWs = (c) => c === 32 || c === 10 || c === 13 || c === 9;
+  const peek = async () => {
+    for (;;) {
+      while (pos < buf.length && isWs(buf.charCodeAt(pos))) pos++;
+      if (pos < buf.length) return buf[pos];
+      if (!await more()) return null;
+    }
+  };
+  const expect = async (ch) => { const c = await peek(); if (c !== ch) throw new BackupFormatError(`Unerwartetes Zeichen ${c ?? 'Dateiende'}`); pos++; };
+  // Rohtext genau eines JSON-Werts ab pos (Objekt, Liste, Text, Zahl …)
+  const rawValue = async () => {
+    await peek();
+    let j = pos, depth = 0, inStr = false;
+    const take = (end) => { const s = buf.slice(pos, end); pos = end; return s; };
+    for (;;) {
+      while (j < buf.length) {
+        if (inStr) {
+          const q = buf.indexOf('"', j), bs = buf.indexOf('\\', j);
+          if (bs !== -1 && (q === -1 || bs < q)) { if (bs + 1 >= buf.length) { j = bs; break; } j = bs + 2; continue; }
+          if (q === -1) { j = buf.length; break; }
+          j = q + 1; inStr = false;
+          if (depth === 0) return take(j);
+          continue;
+        }
+        const c = buf.charCodeAt(j);
+        if (c === 34) inStr = true;
+        else if (c === 123 || c === 91) depth++;
+        else if (c === 125 || c === 93) { if (depth === 0) return take(j); if (--depth === 0) return take(j + 1); }
+        else if (c === 44 && depth === 0) return take(j);
+        j++;
+      }
+      const old = pos;
+      if (!await more()) { if (inStr || depth) throw new BackupFormatError('Die Datei ist unvollständig'); return take(buf.length); }
+      j -= old;
+    }
+  };
+  const head = {};
+  const existing = new Set(scores.map((s) => s.id));
+  const slIds = new Set(setlists.map((s) => s.id));
+  const pending = new Map();
+  const st = { added: 0, annos: 0, sets: 0, files: 0 };
+  const handle = async (key, el) => {
+    if (key === 'scores') { if (el?.id && !existing.has(el.id)) pending.set(el.id, el); }
+    else if (key === 'setlists') { if (el?.id && !slIds.has(el.id)) { await db.put('setlists', el); st.sets++; } }
+    else if (key === 'annos') { const id = String(el?.key || '').split('|')[0]; if (id && !existing.has(id)) { await db.put('annos', el); st.annos++; } }
+    else if (key === 'files') {
+      st.files++;
+      const s = el?.id && pending.get(el.id);
+      if (!s || typeof el.data !== 'string') return;
+      const bin = Uint8Array.from(atob(el.data), (c) => c.charCodeAt(0));
+      await db.put('files', { id: el.id, data: bin.buffer });
       await db.put('scores', s);
-      added++;
+      pending.delete(el.id); st.added++;
     }
-    for (const a of data.annos || []) {
-      const id = a.key.split('|')[0];
-      if (!existing.has(id)) await db.put('annos', a);
-    }
-    const slIds = new Set(setlists.map((s) => s.id));
-    for (const sl of data.setlists || []) if (!slIds.has(sl.id)) await db.put('setlists', sl);
-    await loadData();
-    renderLibrary(); renderSetlists();
-    toast(`${added} Stücke wiederhergestellt`);
-  } catch (e) {
-    console.error(e);
-    toast('Die Datei ist keine gültige Notenreader-Sicherung');
+  };
+  await expect('{');
+  for (;;) {
+    const c = await peek();
+    if (c === '}' || c === null) break;
+    if (c === ',') { pos++; continue; }
+    const key = JSON.parse(await rawValue());
+    await expect(':');
+    if (await peek() === '[' && ['scores', 'setlists', 'annos', 'files'].includes(key)) {
+      if (head.app !== 'Notenreader') throw new BackupFormatError('Keine Notenreader-Sicherung');
+      if (head.type === 'sync') throw new BackupFormatError('sync');
+      pos++;
+      for (;;) {
+        const d = await peek();
+        if (d === ']') { pos++; break; }
+        if (d === ',') { pos++; continue; }
+        if (d === null) throw new BackupFormatError('Die Datei ist unvollständig');
+        await handle(key, JSON.parse(await rawValue()));
+      }
+    } else head[key] = JSON.parse(await rawValue());
   }
+  if (head.app !== 'Notenreader') throw new BackupFormatError('Keine Notenreader-Sicherung');
+  return { ...st, head, withoutPdf: pending.size };
+}
+async function importBackup(file) {
+  if (!file) return;
+  if (!file.size) { toast('Die Datei ist leer. Liegt sie noch nicht ganz auf dem Gerät (iCloud lädt noch)? Bitte in der Dateien-App einmal öffnen und dann erneut versuchen.', 9000); return; }
+  const mb = Math.round(file.size / 1048576);
+  let lastPct = -1;
+  const progress = (o, n) => { const p = Math.floor(o / n * 100); if (p !== lastPct) { lastPct = p; toast(`Sicherung wird eingelesen … ${p} % (${mb} MB)`, 120000); } };
+  let r;
+  try {
+    toast(`Sicherung wird eingelesen … (${mb} MB)`, 120000);
+    r = await importBackupStream(file, progress);
+  } catch (e) {
+    if (e instanceof BackupFormatError && e.message === 'sync') {
+      try { toast('Abgleich wird eingelesen …', 60000); await importSync(JSON.parse(await file.text())); } catch (e2) { console.error(e2); toast('Abgleich ging nicht: ' + (e2.message || e2), 8000); }
+      return;
+    }
+    console.error(e);
+    await loadData(); renderLibrary(); renderSetlists();
+    toast(e instanceof BackupFormatError ? `Die Datei „${file.name}“ ist keine vollständige Notenreader-Sicherung (${e.message}).` : `Einlesen abgebrochen: ${e.message || e}. Bereits eingelesene Stücke bleiben erhalten, ein zweiter Versuch ergänzt den Rest.`, 10000);
+    return;
+  }
+  await loadData();
+  renderLibrary(); renderSetlists();
+  if (r.head.format === 'nas-1') { toast('Das ist ein NAS-Stand ohne PDFs. Bitte unter Einstellungen → Abgleich und Sicherung „Vom NAS wiederherstellen“ nehmen.', 9000); return; }
+  const msg = `${r.added} ${r.added === 1 ? 'Stück' : 'Stücke'} wiederhergestellt, ${r.sets} Setlists, ${r.annos} Seiten mit Anmerkungen`;
+  const skipped = r.files - r.added;
+  await dialog({ title: 'Sicherung eingelesen', body: h('div', {},
+    h('p', {}, msg + '.'),
+    skipped > 0 ? h('p', { class: 'note' }, `${skipped} Stücke waren schon auf diesem Gerät und blieben unverändert.`) : null,
+    r.withoutPdf ? h('p', { class: 'note' }, `${r.withoutPdf} Stücke hatten in der Sicherung keine PDF und wurden ausgelassen.`) : null),
+  actions: [{ label: 'OK', value: 'ok', primary: true }] });
 }
 
 const DEFAULT_THEME = 'forscore';
