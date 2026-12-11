@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '2.0.1';
+const APP_VERSION = '2.0.2';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -765,7 +765,7 @@ function openOrSelect(s) {
 
 function scoreCard(s) {
   const selected = state.selected.has(s.id);
-  return h('article', { class: `card${state.selecting ? ' selecting' : ''}${selected ? ' selected' : ''}` },
+  return h('article', { class: `card${state.selecting ? ' selecting' : ''}${selected ? ' selected' : ''}${state.markId === s.id ? ' marked' : ''}`, 'data-id': s.id },
     h('button', {
       class: 'card-open', 'aria-label': state.selecting ? `${s.title} auswählen` : `${s.title} öffnen`, 'aria-pressed': state.selecting ? String(selected) : null,
       onclick: () => openOrSelect(s),
@@ -785,7 +785,7 @@ function scoreCard(s) {
 // Kompakte Zeile für die Listenansicht
 function scoreRow(s) {
   const selected = state.selected.has(s.id);
-  return h('div', { class: `row-item${selected ? ' selected' : ''}` },
+  return h('div', { class: `row-item${selected ? ' selected' : ''}${state.markId === s.id ? ' marked' : ''}`, 'data-id': s.id },
     h('button', {
       class: 'row-open', 'aria-label': state.selecting ? `${s.title} auswählen` : `${s.title} öffnen`, 'aria-pressed': state.selecting ? String(selected) : null,
       onclick: () => openOrSelect(s),
@@ -886,6 +886,7 @@ function renderLibrary() {
     for (const b of $$('#select-bar [data-needs-sel]')) b.disabled = !n;
   }
   document.body.classList.toggle('has-select-bar', state.selecting);
+  if (state.reveal && $('#reader').hidden) revealMarked();
 }
 
 // Sprungleiste A–Z am rechten Rand
@@ -1680,6 +1681,7 @@ function exitFullscreen() {
 async function openReader(queue, qi = 0, opts = {}) {
   enterFullscreen();
   R.queue = queue; R.qi = qi; R.setlist = opts.setlist || null;
+  { const q0 = queue[qi]; if ((q0?.id ?? q0) !== state.markId) { state.markId = null; for (const m of $$('#score-grid .marked')) m.classList.remove('marked'); } }
   $('#reader').hidden = false;
   document.body.classList.add('reading');
   history.pushState({ reader: true }, '');
@@ -2324,7 +2326,7 @@ function renderMenuPanel(p, kind) {
     const iconBtn = (iconName, label, onclick) => h('button', { type: 'button', class: 'rm-icbtn', 'aria-label': label, title: label, onclick: () => { closePanel(); onclick(); } }, icon(iconName));
     p.replaceChildren(
       h('div', { class: 'rm-icons' }, iconBtn('info', 'Infos und Bearbeiten', () => s && editScore(s)), iconBtn('book', 'Lesezeichen für diese Seite', addBookmark), iconBtn('share', 'PDF teilen', shareCurrentPdf)),
-      group(row('In der Übersicht zeigen', 'grid', closeReader)),
+      group(row('In der Übersicht zeigen', 'grid', () => showInLibrary(s))),
       group(R.setlist && s && !R.setlist.items.includes(s.id) ? row(`Zu „${R.setlist.name}“ hinzufügen`, 'plus', async () => { const sl = setlists.find((x) => x.id === R.setlist.id); if (!sl) return; sl.items.push(s.id); await db.put('setlists', sl); toast(`Zu „${sl.name}“ hinzugefügt`); }) : null,
         row('Zu einer Setlist hinzufügen …', 'list', () => s && addToSetlistDialog([s.id]))),
       group(partsOf(s || {}).length > 1 ? row('Stimme wechseln …', 'parts', chooseParts) : null,
@@ -2369,6 +2371,33 @@ async function showSliderPreview(pg) {
 function hideSliderPreview() { previewTok++; const b = $('#r-preview'); if (b) b.hidden = true; }
 
 function hideJumpBack() { R.jumpBack = null; const b = $('#jump-back'); if (b) b.hidden = true; }
+// „In der Übersicht zeigen“: Leser schließen, zum Stück springen und es farbig markieren
+function showInLibrary(s) {
+  if (!s) { closeReader(); return; }
+  state.markId = s.id;
+  state.reveal = s.id;
+  if (state.tab !== 'library') setTab('library');
+  // Suche leeren, damit das Stück in seiner Umgebung steht; Bereich/Filter nur, wenn es dort nicht vorkommt
+  state.query = '';
+  const q = $('#search'); if (q) q.value = '';
+  const sec = state.lib || 'all';
+  if (sec === 'setlists' || sec.startsWith('pick:') || !filteredScores().some((x) => x.id === s.id)) {
+    state.lib = 'all'; state.filter = NO_FILTER();
+  }
+  closeReader();
+  // falls der Leser schon zu war (kein popstate), selbst zeichnen
+  setTimeout(() => { if (state.reveal) renderLibrary(); }, 400);
+}
+function revealMarked() {
+  const id = state.reveal;
+  if (!id) return;
+  const el = document.querySelector(`#score-grid [data-id="${CSS.escape(id)}"]`);
+  if (!el) return;
+  state.reveal = null;
+  const go = () => el.scrollIntoView({ block: 'center' });
+  go(); requestAnimationFrame(() => requestAnimationFrame(go));
+  el.classList.remove('flash-mark'); void el.offsetWidth; el.classList.add('flash-mark');
+}
 function closeReader() {
   hideJumpBack();
   practice?.flush?.();
