@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.49.0';
+const APP_VERSION = '1.50.0';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -4547,6 +4547,7 @@ function zipWriter(write) {
     return lh.buffer;
   };
   const close = async (name, start, crc, size) => {
+    if (start + 30 + name.length + size + 16 > 0xfffffff0) throw new Error('Die Sicherung wäre größer als 4 GB, das kann das ZIP-Format hier nicht. Bitte melden.');
     const dd = new DataView(new ArrayBuffer(16));
     dd.setUint32(0, 0x08074b50, true); dd.setUint32(4, crc, true); dd.setUint32(8, size, true); dd.setUint32(12, size, true);
     await write(new Blob([dd.buffer]));
@@ -4608,9 +4609,23 @@ async function exportBackupZip() {
       await z.file(entry, new Uint8Array(f.data));
       pdfs[id] = entry;
     }
+    // Mitspiel-Audio und Übe-Aufnahmen (1.49.1)
+    $('#progress-name').textContent = 'Audio und Aufnahmen …';
+    const media = {};
+    for (const k of await db.keys('files')) {
+      if (importCancel) throw new Error('abgebrochen');
+      if (!/^(audio|rec)\|/.test(String(k))) continue;
+      const f = await db.get('files', k);
+      if (!f?.data) continue;
+      const entry = 'Audio/' + encodeURIComponent(k);
+      await z.file(entry, new Uint8Array(f.data));
+      media[k] = { entry, type: f.type || '' };
+    }
+    const prefs = {};
+    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (/^nr-/.test(k) && k !== 'nr-tomb') prefs[k] = localStorage.getItem(k); }
     $('#progress-name').textContent = 'Stücke, Anmerkungen und Setlists …';
     const js = await z.stream('notenreader.json');
-    await js.text(`{"app":"Notenreader","format":"zip-1","exported":${JSON.stringify(d.toISOString())},"pdfs":${JSON.stringify(pdfs)},"scores":[`);
+    await js.text(`{"app":"Notenreader","format":"zip-1","exported":${JSON.stringify(d.toISOString())},"pdfs":${JSON.stringify(pdfs)},"media":${JSON.stringify(media)},"prefs":${JSON.stringify(prefs)},"scores":[`);
     let c = 0;
     for (const id of ids) { const s = await db.get('scores', id); if (s) await js.text((c++ ? ',' : '') + JSON.stringify(s)); }
     await js.text(`],"setlists":${JSON.stringify(await db.all('setlists'))},"annos":[`);
@@ -4657,6 +4672,7 @@ async function zipEntryFile(file, ent) {
   return { name: '', size: ent.size, slice: (a = 0, b = ent.size) => file.slice(start + a, start + Math.min(b, ent.size)), async arrayBuffer() { return file.slice(start, start + ent.size).arrayBuffer(); } };
 }
 async function importBackupZip(file, progress) {
+  const fresh = !scores.length;
   const idx = await readZipIndex(file);
   const ent = idx.get('notenreader.json');
   if (!ent) throw new BackupFormatError('In der ZIP-Datei fehlt notenreader.json');
@@ -4672,12 +4688,29 @@ async function importBackupZip(file, progress) {
     const pe = idx.get(pdfs[s.id] || `PDFs/${s.id}.pdf`);
     if (!pe) continue;
     const buf = await (await zipEntryFile(file, pe)).arrayBuffer();
-    if (!buf.byteLength) continue;
+    if (buf.byteLength !== pe.size) throw new Error(`PDF für „${s.title}“ unvollständig gelesen`);
     await db.put('files', { id: s.id, data: buf });
     await db.put('scores', s);
     r.pending.delete(s.id); r.added++;
   }
-  return { ...r, files: r.files + todo.length, withoutPdf: r.pending.size };
+  let media = 0;
+  for (const [k, m] of Object.entries(r.head.media || {})) {
+    if (importCancel) throw new Error('abgebrochen');
+    const pe = idx.get(m.entry);
+    if (!pe || await db.get('files', k)) continue;
+    const buf = await (await zipEntryFile(file, pe)).arrayBuffer();
+    if (buf.byteLength !== pe.size) continue;
+    await db.put('files', { id: k, data: buf, type: m.type || '' });
+    media++;
+  }
+  // Einstellungen nur auf einem leeren Gerät übernehmen
+  let prefs = false;
+  if (fresh && r.head.prefs) {
+    for (const [k, v] of Object.entries(r.head.prefs)) if (typeof v === 'string') localStorage.setItem(k, v);
+    try { Object.assign(settings, JSON.parse(r.head.prefs['nr-settings'] || '{}')); } catch { /* egal */ }
+    prefs = true;
+  }
+  return { ...r, files: r.files + todo.length, withoutPdf: r.pending.size, media, prefs };
 }
 async function importBackupStream(file, onProgress) {
   const CH = window.__backupChunk || 4 * 1024 * 1024;
@@ -4810,6 +4843,8 @@ async function importBackup(file) {
   const skipped = r.had;
   await dialog({ title: 'Sicherung eingelesen', body: h('div', {},
     h('p', {}, msg + '.'),
+    r.media ? h('p', { class: 'note' }, `${r.media} Audiodateien und Aufnahmen übernommen.`) : null,
+    r.prefs ? h('p', { class: 'note' }, 'Die Einstellungen wurden übernommen. Bitte die App einmal neu starten.') : null,
     skipped > 0 ? h('p', { class: 'note' }, `${skipped} Stücke waren schon auf diesem Gerät und blieben unverändert.`) : null,
     r.withoutPdf ? h('p', { class: 'note' }, `${r.withoutPdf} Stücke hatten in der Sicherung keine PDF und wurden ausgelassen.`) : null),
   actions: [{ label: 'OK', value: 'ok', primary: true }] });
@@ -5840,9 +5875,16 @@ window.__notenreader = { deliver: (f, t, h) => deliverFiles(f, t, h), importFile
 
 /* 1.48: Dateien, die andere Apps an den Notenreader schicken (Teilen-Menü, AirDrop, „Öffnen in …“) */
 function nativeFileLike({ token, name, size }) {
+  // in 3-MB-Schritten lesen und die Länge prüfen (die App kann größere Antworten kappen)
   const read = async (a, b) => {
-    const r = await nfCall('inRead', { token, offset: a, length: Math.max(0, Math.min(b, size) - a) });
-    return Uint8Array.from(atob(r?.b64 || ''), (c) => c.charCodeAt(0)).buffer;
+    const end = Math.min(b, size), out = new Uint8Array(Math.max(0, end - a));
+    for (let o = a; o < end;) {
+      const r = await nfCall('inRead', { token, offset: o, length: Math.min(3 * 1024 * 1024, end - o) });
+      const u = Uint8Array.from(atob(r?.b64 || ''), (c) => c.charCodeAt(0));
+      if (!u.length) throw new Error('Datei ließ sich nicht vollständig lesen');
+      out.set(u, o - a); o += u.length;
+    }
+    return out.buffer;
   };
   const f = {
     name, size,
