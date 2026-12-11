@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.48.1';
+const APP_VERSION = '1.49.0';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -597,7 +597,7 @@ async function importMenu() {
         pickOption({ iconName: 'plus', title: 'PDF-Dateien', sub: 'Eine oder viele Dateien, optional zusammen mit einer CSV-Tabelle', accept: 'application/pdf,.pdf,.csv,.tsv,text/csv,.4sb,.4sc', multiple: true, onFiles: (f) => importFiles(f) }),
         supportsDir ? pickOption({ iconName: 'folder', title: 'Ganzer Ordner', sub: 'Alle PDFs darin, auch in Unterordnern. Liegt eine CSV-Tabelle dabei, werden ihre Schlagwörter übernommen.', directory: true, multiple: true, onFiles: (f) => importFiles(f) }) : null,
         pickOption({ iconName: 'list', title: 'Nur Schlagwörter aus Tabelle', sub: 'CSV-Datei, z. B. Metadaten-Export aus forScore, für schon importierte Stücke', accept: '.csv,.tsv,.txt,text/csv', onFiles: (f) => importFiles(f) }),
-        pickOption({ iconName: 'download', title: 'Notenreader-Sicherung', sub: 'Von einem anderen Gerät', accept: '.json,application/json', onFiles: (f) => importBackup(f[0]) })),
+        pickOption({ iconName: 'download', title: 'Notenreader-Sicherung', sub: 'Von einem anderen Gerät', accept: '.zip,.json,application/zip,application/json', onFiles: (f) => importBackup(f[0]) })),
       isTouchApple ? null : h('p', { class: 'note drop-hint' }, 'Tipp: Du kannst Dateien (PDFs, CSV, .4sb) auch einfach aus dem Finder in dieses Fenster ziehen.'),
     ],
     actions: [{ label: 'Abbrechen', value: null }],
@@ -4447,7 +4447,7 @@ let exportBusy = false;
 async function exportBackup() {
   if (exportBusy) { toast('Sicherung läuft schon …', 2000); return; }
   exportBusy = true;
-  try { await exportBackupInner(); } finally { exportBusy = false; }
+  try { await exportBackupZip(); } finally { exportBusy = false; }
 }
 async function exportBackupInner() {
   toast('Sicherung wird erstellt …', 60000);
@@ -4529,6 +4529,156 @@ async function importFiles2(files) {
    brauchten das Mehrfache an Speicher und scheiterten auf dem iPad. Jetzt wird die Datei in Häppchen gelesen und jedes
    Stück, jede Anmerkung, jede PDF einzeln verarbeitet. Ergänzt nur, was auf dem Gerät fehlt. */
 class BackupFormatError extends Error {}
+/* 1.49: Sicherung als ZIP (Jörgs Wunsch). Inhalt: PDFs/<Dateiname>.pdf (ungepackt, direkt lesbar) und notenreader.json
+   (Stücke mit Vorschaubild, Setlists, Anmerkungen, Zuordnung id → PDF). Geschrieben wird Stück für Stück mit
+   Datendeskriptor (CRC/Größe nach den Daten), damit nie alles gleichzeitig im Speicher liegt. */
+function crc32Update(c, u8) { for (let i = 0; i < u8.length; i++) c = CRC_TABLE[(c ^ u8[i]) & 0xff] ^ (c >>> 8); return c; }
+function zipWriter(write) {
+  const enc = new TextEncoder();
+  const d = new Date();
+  const dosTime = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+  const dosDate = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  const central = [];
+  let offset = 0, count = 0;
+  const local = (name) => {
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0808, true); lh.setUint16(8, 0, true);
+    lh.setUint16(10, dosTime, true); lh.setUint16(12, dosDate, true); lh.setUint16(26, name.length, true);
+    return lh.buffer;
+  };
+  const close = async (name, start, crc, size) => {
+    const dd = new DataView(new ArrayBuffer(16));
+    dd.setUint32(0, 0x08074b50, true); dd.setUint32(4, crc, true); dd.setUint32(8, size, true); dd.setUint32(12, size, true);
+    await write(new Blob([dd.buffer]));
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0808, true);
+    ch.setUint16(12, dosTime, true); ch.setUint16(14, dosDate, true); ch.setUint32(16, crc, true); ch.setUint32(20, size, true); ch.setUint32(24, size, true);
+    ch.setUint16(28, name.length, true); ch.setUint32(42, start, true);
+    central.push(new Uint8Array(ch.buffer), name);
+    offset += 30 + name.length + size + 16; count++;
+  };
+  return {
+    async file(nameStr, u8) {
+      const name = enc.encode(nameStr), start = offset;
+      await write(new Blob([local(name), name, u8]));
+      await close(name, start, (crc32Update(0xffffffff, u8) ^ 0xffffffff) >>> 0, u8.length);
+    },
+    async stream(nameStr) {
+      const name = enc.encode(nameStr), start = offset;
+      await write(new Blob([local(name), name]));
+      let crc = 0xffffffff, size = 0, buf = '';
+      const flush = async () => { if (!buf) return; const u8 = enc.encode(buf); buf = ''; crc = crc32Update(crc, u8); size += u8.length; await write(new Blob([u8])); };
+      return {
+        async text(str) { buf += str; if (buf.length >= 1_000_000) await flush(); },
+        async end() { await flush(); await close(name, start, (crc ^ 0xffffffff) >>> 0, size); },
+      };
+    },
+    async finish() {
+      const cdSize = central.reduce((a, u) => a + u.length, 0);
+      const end = new DataView(new ArrayBuffer(22));
+      end.setUint32(0, 0x06054b50, true); end.setUint16(8, count, true); end.setUint16(10, count, true);
+      end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+      await write(new Blob([...central, end.buffer]));
+    },
+  };
+}
+async function exportBackupZip() {
+  const d = new Date();
+  const zipName = `Notenreader-Sicherung-${d.toISOString().slice(0, 10)}.zip`;
+  const native = await nativeFiles();
+  if (!native && nfBridge) { toast('Bitte die Notenreader-App aktualisieren, diese Version kann keine Sicherung speichern.', 6000); return; }
+  let sink = null; const parts = [];
+  const write = async (blob) => { if (native) await sink.blob(blob); else parts.push(blob); };
+  importCancel = false;
+  try {
+    showProgress(0, 0); $('#progress-text').textContent = 'Sicherung wird erstellt …';
+    if (native) sink = await nativeSink(zipName, 'application/zip');
+    const z = zipWriter(write);
+    const ids = await db.keys('scores');
+    const used = new Set(), pdfs = {};
+    let n = 0;
+    for (const id of ids) {
+      if (importCancel) throw new Error('abgebrochen');
+      const s = await db.get('scores', id), f = await db.get('files', id);
+      n++;
+      $('#progress-name').textContent = `PDFs ${n} von ${ids.length}`;
+      $('#progress-bar').style.width = `${Math.round(n / ids.length * 90)}%`;
+      if (!s || !f?.data) continue;
+      const entry = 'PDFs/' + pdfFileName(s, used);
+      await z.file(entry, new Uint8Array(f.data));
+      pdfs[id] = entry;
+    }
+    $('#progress-name').textContent = 'Stücke, Anmerkungen und Setlists …';
+    const js = await z.stream('notenreader.json');
+    await js.text(`{"app":"Notenreader","format":"zip-1","exported":${JSON.stringify(d.toISOString())},"pdfs":${JSON.stringify(pdfs)},"scores":[`);
+    let c = 0;
+    for (const id of ids) { const s = await db.get('scores', id); if (s) await js.text((c++ ? ',' : '') + JSON.stringify(s)); }
+    await js.text(`],"setlists":${JSON.stringify(await db.all('setlists'))},"annos":[`);
+    c = 0;
+    for (const k of await db.keys('annos')) { const a = await db.get('annos', k); if (a) await js.text((c++ ? ',' : '') + JSON.stringify(a)); }
+    await js.text(']}');
+    await js.end();
+    await z.finish();
+    $('#progress-bar').style.width = '100%';
+    hideProgress();
+    if (native) { const token = await sink.finish(); sink = null; await nativeShare([token], 'Notenreader-Sicherung'); }
+    else await deliverFiles([new File(parts, zipName, { type: 'application/zip' })], 'Sicherung fertig', 'Am besten in iCloud Drive sichern oder per AirDrop aufs andere Gerät schicken.');
+  } catch (e) {
+    console.error(e); sink?.abort(); hideProgress();
+    toast(importCancel ? 'Sicherung abgebrochen' : 'Sicherung ging nicht: ' + (e.message || e), 6000);
+    importCancel = false;
+  }
+}
+// ZIP lesen: Inhaltsverzeichnis am Dateiende, Einträge nur ungepackt (so schreibt der Notenreader)
+async function readZipIndex(file) {
+  const tail = Math.min(file.size, 65557);
+  const u8 = new Uint8Array(await file.slice(file.size - tail, file.size).arrayBuffer());
+  let e = -1;
+  for (let i = u8.length - 22; i >= 0; i--) if (u8[i] === 0x50 && u8[i + 1] === 0x4b && u8[i + 2] === 5 && u8[i + 3] === 6) { e = i; break; }
+  if (e < 0) throw new BackupFormatError('Kein gültiges ZIP');
+  const dv = new DataView(u8.buffer, u8.byteOffset);
+  const cnt = dv.getUint16(e + 10, true), cdSize = dv.getUint32(e + 12, true), cdOff = dv.getUint32(e + 16, true);
+  const cd = new Uint8Array(await file.slice(cdOff, cdOff + cdSize).arrayBuffer());
+  const cv = new DataView(cd.buffer, cd.byteOffset), dec = new TextDecoder();
+  const map = new Map();
+  for (let p = 0, k = 0; k < cnt && p + 46 <= cd.length; k++) {
+    if (cv.getUint32(p, true) !== 0x02014b50) break;
+    const method = cv.getUint16(p + 10, true), size = cv.getUint32(p + 20, true);
+    const nl = cv.getUint16(p + 28, true), xl = cv.getUint16(p + 30, true), cl = cv.getUint16(p + 32, true), off = cv.getUint32(p + 42, true);
+    map.set(dec.decode(cd.subarray(p + 46, p + 46 + nl)), { method, size, off });
+    p += 46 + nl + xl + cl;
+  }
+  return map;
+}
+async function zipEntryFile(file, ent) {
+  const lh = new DataView(await file.slice(ent.off, ent.off + 30).arrayBuffer());
+  const start = ent.off + 30 + lh.getUint16(26, true) + lh.getUint16(28, true);
+  if (ent.method !== 0) throw new BackupFormatError('Gepackte ZIP-Einträge werden nicht unterstützt');
+  return { name: '', size: ent.size, slice: (a = 0, b = ent.size) => file.slice(start + a, start + Math.min(b, ent.size)), async arrayBuffer() { return file.slice(start, start + ent.size).arrayBuffer(); } };
+}
+async function importBackupZip(file, progress) {
+  const idx = await readZipIndex(file);
+  const ent = idx.get('notenreader.json');
+  if (!ent) throw new BackupFormatError('In der ZIP-Datei fehlt notenreader.json');
+  const jf = await zipEntryFile(file, ent);
+  const r = await importBackupStream(jf, (o, n, st) => progress(o / n * 0.1, 1, st, 'Daten werden gelesen …'));
+  const pdfs = r.head.pdfs || {};
+  const todo = [...r.pending.values()];
+  let i = 0;
+  for (const s of todo) {
+    if (importCancel) throw new Error('abgebrochen');
+    i++;
+    progress(0.1 + 0.9 * i / todo.length, 1, { added: r.added }, `PDFs ${i} von ${todo.length}`);
+    const pe = idx.get(pdfs[s.id] || `PDFs/${s.id}.pdf`);
+    if (!pe) continue;
+    const buf = await (await zipEntryFile(file, pe)).arrayBuffer();
+    if (!buf.byteLength) continue;
+    await db.put('files', { id: s.id, data: buf });
+    await db.put('scores', s);
+    r.pending.delete(s.id); r.added++;
+  }
+  return { ...r, files: r.files + todo.length, withoutPdf: r.pending.size };
+}
 async function importBackupStream(file, onProgress) {
   const CH = window.__backupChunk || 4 * 1024 * 1024;
   const dec = new TextDecoder();
@@ -4583,10 +4733,10 @@ async function importBackupStream(file, onProgress) {
   const existing = new Set(scores.map((s) => s.id));
   const slIds = new Set(setlists.map((s) => s.id));
   const pending = new Map();
-  const st = { added: 0, annos: 0, sets: 0, files: 0 };
+  const st = { added: 0, annos: 0, sets: 0, files: 0, had: 0 };
   const handle = async (key, el) => {
     if (importCancel) throw new Error('abgebrochen');
-    if (key === 'scores') { if (el?.id && !existing.has(el.id)) pending.set(el.id, el); }
+    if (key === 'scores') { if (el?.id && !existing.has(el.id)) pending.set(el.id, el); else if (el?.id) st.had++; }
     else if (key === 'setlists') { if (el?.id && !slIds.has(el.id)) { await db.put('setlists', el); st.sets++; } }
     else if (key === 'annos') { const id = String(el?.key || '').split('|')[0]; if (id && !existing.has(id)) { await db.put('annos', el); st.annos++; } }
     else if (key === 'files') {
@@ -4620,7 +4770,7 @@ async function importBackupStream(file, onProgress) {
     } else head[key] = JSON.parse(await rawValue());
   }
   if (head.app !== 'Notenreader') throw new BackupFormatError('Keine Notenreader-Sicherung');
-  return { ...st, head, withoutPdf: pending.size };
+  return { ...st, head, pending, withoutPdf: pending.size };
 }
 async function importBackup(file) {
   if (!file) return;
@@ -4628,17 +4778,18 @@ async function importBackup(file) {
   const mb = Math.round(file.size / 1048576);
   const fmtMB = (x) => (x < 10485760 ? (x / 1048576).toFixed(1).replace('.', ',') : String(Math.round(x / 1048576)));
   // 1.48.1: Fortschrittsbalken statt Hinweiszeile (Jörgs Wunsch)
-  const progress = (o, n, st) => {
+  const progress = (o, n, st, label) => {
     const p = Math.min(100, Math.floor(o / n * 100));
     $('#progress-text').textContent = `Sicherung wird eingelesen … ${p} %`;
-    $('#progress-name').textContent = `${fmtMB(o)} von ${fmtMB(n)} MB${st?.added ? ` · ${st.added} ${st.added === 1 ? 'Stück' : 'Stücke'} übernommen` : ''}`;
+    $('#progress-name').textContent = `${label || `${fmtMB(o)} von ${fmtMB(n)} MB`}${st?.added ? ` · ${st.added} ${st.added === 1 ? 'Stück' : 'Stücke'} übernommen` : ''}`;
     $('#progress-bar').style.width = p + '%';
   };
   let r;
   importCancel = false;
   showProgress(0, 0); progress(0, file.size || 1);
   try {
-    r = await importBackupStream(file, progress);
+    const isZip = /\.zip$/i.test(file.name || '') || new TextDecoder().decode(await file.slice(0, 2).arrayBuffer()) === 'PK';
+    r = isZip ? await importBackupZip(file, progress) : await importBackupStream(file, progress);
   } catch (e) {
     hideProgress();
     if (importCancel) { importCancel = false; await loadData(); renderLibrary(); renderSetlists(); toast('Einlesen abgebrochen. Bereits übernommene Stücke bleiben, ein neuer Versuch ergänzt den Rest.', 7000); return; }
@@ -4656,7 +4807,7 @@ async function importBackup(file) {
   renderLibrary(); renderSetlists();
   if (r.head.format === 'nas-1') { toast('Das ist ein NAS-Stand ohne PDFs. Bitte unter Einstellungen → Abgleich und Sicherung „Vom NAS wiederherstellen“ nehmen.', 9000); return; }
   const msg = `${r.added} ${r.added === 1 ? 'Stück' : 'Stücke'} wiederhergestellt, ${r.sets} Setlists, ${r.annos} Seiten mit Anmerkungen`;
-  const skipped = r.files - r.added;
+  const skipped = r.had;
   await dialog({ title: 'Sicherung eingelesen', body: h('div', {},
     h('p', {}, msg + '.'),
     skipped > 0 ? h('p', { class: 'note' }, `${skipped} Stücke waren schon auf diesem Gerät und blieben unverändert.`) : null,
@@ -4777,8 +4928,8 @@ async function openSettings(startPage) {
       h('div', { class: 'section-title' }, 'Sicherung'),
       h('p', { class: 'note' }, 'Eine Sicherung enthält alle PDFs, Anmerkungen und Setlists dieses Geräts.'),
       h('div', { class: 'menu' },
-        h('button', { type: 'button', class: 'btn', onclick: () => { $('#dlg').closeWith(null); exportBackup(); } }, icon('download'), 'Sicherung exportieren'),
-        pickOption({ iconName: 'upload', title: 'Sicherung einlesen', sub: 'Notenreader-Sicherung (.json)', accept: '.json,application/json', onFiles: (f) => importBackup(f[0]) })),
+        h('button', { type: 'button', class: 'btn', onclick: () => { $('#dlg').closeWith(null); exportBackup(); } }, icon('download'), 'Sicherung exportieren (ZIP)'),
+        pickOption({ iconName: 'upload', title: 'Sicherung einlesen', sub: 'Notenreader-Sicherung (.zip oder .json)', accept: '.zip,.json,application/zip,application/json', onFiles: (f) => importBackup(f[0]) })),
       nasSettingsSection(),
       h('div', { class: 'section-title' }, 'PDFs'),
       h('p', { class: 'note' }, 'Alle Noten als einzelne PDF-Dateien in einer ZIP-Datei, mit dem ursprünglichen Dateinamen. Anmerkungen sind darin nicht enthalten.'),
@@ -5707,7 +5858,7 @@ async function openIncomingFile(info) {
   try {
     if (!$('#reader').hidden) closeReader();
     const nf = nativeFileLike({ token: info.token, name, size: +info.size || 0 });
-    if (/\.json$/i.test(name)) await importBackup(nf);
+    if (/\.(json|zip)$/i.test(name)) await importBackup(nf);
     else {
       const type = /\.pdf$/i.test(name) ? 'application/pdf' : '';
       const file = new File([await nf.arrayBuffer()], name, { type });
