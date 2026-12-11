@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.50.1';
+const APP_VERSION = '2.0.0';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -89,6 +89,9 @@ const ICONS = {
   mic: '<rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21M8.5 21h7"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/>',
   unlock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 017.8-1.2"/>',
+  clock: '<circle cx="12" cy="12" r="9.5"/><path d="M12 7v5l3 2"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.5-6 8-6s7 2 8 6"/>',
+  inbox: '<path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 2h6l1-2h5"/>',
   tag: '<path d="M20.6 13.4l-7.2 7.2a2 2 0 01-2.8 0L2 12V2h10l8.6 8.6a2 2 0 010 2.8z"/><circle cx="7" cy="7" r="1.5"/>',
 };
 function icon(name) {
@@ -156,7 +159,7 @@ function field(label, input) { return h('label', { class: 'field' }, h('span', {
 let scores = [];
 let practice = null;
 let setlists = [];
-const state = { tab: 'library', query: '', openSetlist: null, filter: { instruments: '', genre: '', tags: '' }, selecting: false, selected: new Set() };
+const state = { tab: 'library', query: '', openSetlist: null, filter: { instruments: '', genre: '', tags: '', composer: '' }, lib: 'all', selecting: false, selected: new Set() };
 
 async function loadData() {
   [scores, setlists] = await Promise.all([db.all('scores'), db.all('setlists')]);
@@ -610,7 +613,7 @@ const splitList = (v) => {
   return String(v || '').split(',').map((t) => t.trim()).filter((t) => t && !seen.has(t.toLowerCase()) && seen.add(t.toLowerCase()));
 };
 function valuesOf(s, key) {
-  if (key === 'genre') return s.genre ? [s.genre] : [];
+  if (key === 'genre' || key === 'composer') return s[key] ? [s[key]] : [];
   return s[key] || [];
 }
 function allValues(key) {
@@ -648,12 +651,98 @@ function datalist(id, values) {
 }
 
 /* ---------- Bibliothek ---------- */
+/* 2.0: Hauptseite mit Seitenleiste (Jörgs Wahl, Vorschlag B): links Bereiche, rechts die Liste */
+const SIDE_PICKS = [['composer', 'Komponisten', 'user'], ['genre', 'Genres', 'book'], ['tags', 'Tags', 'tag'], ['instruments', 'Instrumente', 'music']];
+const SORT_SEG = [['title', 'Titel'], ['composer', 'Komponist'], ['ref', 'ID'], ['genre', 'Genre'], ['opened', 'Zuletzt'], ['added', 'Neu']];
+const NO_FILTER = () => ({ instruments: '', genre: '', tags: '', composer: '' });
+const isWideSide = () => innerWidth >= 900;
+function sideOpen(on) {
+  document.body.classList.toggle('side-open', on);
+  $('#side-backdrop').hidden = !on || isWideSide();
+}
+function activeFilter() { return Object.entries(state.filter).find(([, v]) => v) || null; }
+function goLib(sec, filterKey, value) {
+  state.lib = sec;
+  state.filter = NO_FILTER();
+  if (filterKey) state.filter[filterKey] = value;
+  if (state.tab !== 'library') setTab('library');
+  if (!isWideSide()) sideOpen(false);
+  renderLibrary();
+  window.scrollTo(0, 0);
+}
+function renderSide() {
+  const side = $('#side');
+  if (!side) return;
+  const cur = state.tab === 'inbox' ? 'inbox' : state.lib || 'all';
+  const fk = activeFilter()?.[0];
+  const item = (label, ic, n, onclick, on) => h('button', { type: 'button', class: `side-it${on ? ' on' : ''}`, onclick },
+    icon(ic), h('span', { class: 'side-l' }, label), n != null ? h('span', { class: 'side-n' }, String(n)) : null);
+  side.replaceChildren(
+    h('div', { class: 'side-h' }, 'Bibliothek'),
+    item('Alle Noten', 'note', scores.length, () => goLib('all'), cur === 'all' && !fk),
+    item('Zuletzt gespielt', 'clock', scores.filter((s) => s.opened).length, () => goLib('recent'), cur === 'recent'),
+    item('Eingang', 'inbox', inboxList().length, () => { setTab('inbox'); if (!isWideSide()) sideOpen(false); }, cur === 'inbox'),
+    item('Setlists', 'lines', setlists.length, () => goLib('setlists'), cur === 'setlists'),
+    h('div', { class: 'side-h' }, 'Sortiert nach'),
+    ...SIDE_PICKS.map(([k, l, ic]) => item(l, ic, allValues(k).length, () => goLib('pick:' + k), cur === 'pick:' + k || fk === k)),
+    h('div', { class: 'side-foot' }, `Notenreader ${APP_VERSION}`));
+}
+function renderSortSeg(show) {
+  const box = $('#sort-seg');
+  box.hidden = !show;
+  if (!show) return;
+  box.replaceChildren(...SORT_SEG.map(([k, l]) => h('button', { type: 'button', class: settings.sort === k ? 'on' : '', onclick: () => {
+    settings.sort = k; $('#sort').value = k; saveSettings(); renderLibrary(); window.scrollTo(0, 0);
+  } }, l)));
+}
+// Setlists oder Werte-Liste (Komponisten, Genres, Tags, Instrumente) statt der Notenliste
+function renderLibSection(sec) {
+  const grid = $('#score-grid');
+  grid.className = 'lib-list';
+  renderSortSeg(false);
+  $('#view-toggle').hidden = true; $('#btn-select').hidden = true; $('#lib-clear').hidden = true;
+  $('#empty-library').hidden = true; $('#no-results').hidden = true;
+  if (sec === 'setlists') {
+    $('#lib-title').textContent = 'Setlists';
+    $('#lib-count').textContent = setlists.length ? `${setlists.length}` : '';
+    const sorted = setlists.slice().sort((a, b) => collator.compare(a.name, b.name));
+    grid.replaceChildren(...[
+      h('div', { class: 'sec-actions' }, h('button', { type: 'button', class: 'lib-clear', onclick: async () => { const sl = await createSetlistInPlace(); if (sl) editSetlist(sl, () => renderLibrary()); else renderLibrary(); } }, icon('plus'), 'Neue Setlist')),
+      h('div', { class: 'rows' }, sorted.map((sl) => addSwipeRemove(h('div', { class: 'row-item' },
+        h('button', { class: 'row-open', onclick: () => playSetlist(sl, 0), disabled: !slCount(sl) },
+          h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, sl.name), h('span', { class: 'row-sub' }, stLabel(slCount(sl))))),
+        h('button', { class: 'btn row-more', 'aria-label': `„${sl.name}“ bearbeiten`, title: 'Bearbeiten', onclick: () => editSetlist(sl, () => renderLibrary()) }, icon('edit'))),
+      async () => { await deleteSetlist(sl); renderLibrary(); }, 'Löschen'))),
+      !sorted.length ? h('p', { class: 'empty-small' }, 'Noch keine Setlists. Mit „Neue Setlist“ eine anlegen.') : null].filter(Boolean));
+    renderAzBar([]);
+    return;
+  }
+  const key = sec.slice(5);
+  const label = SIDE_PICKS.find(([k]) => k === key)?.[1] || '';
+  const counts = new Map();
+  for (const s of scores) for (const v of valuesOf(s, key)) { const k = v.toLowerCase(); counts.set(k, (counts.get(k) || 0) + 1); }
+  const q = state.query.trim().toLowerCase();
+  const vals = allValues(key).filter((v) => !q || v.toLowerCase().includes(q));
+  $('#lib-title').textContent = label;
+  $('#lib-count').textContent = String(vals.length);
+  const groups = [];
+  for (const v of vals) { const l = initial(v); let g = groups[groups.length - 1]; if (!g || g.letter !== l) { g = { key: l, label: l, letter: l, items: [] }; groups.push(g); } g.items.push(v); }
+  grid.replaceChildren(...groups.map((g) => h('section', { class: 'lib-group', 'data-letter': g.letter },
+    h('h3', { class: 'group-head' }, h('span', {}, g.label)),
+    h('div', { class: 'rows' }, g.items.map((v) => h('div', { class: 'row-item' },
+      h('button', { class: 'row-open', onclick: () => goLib('all', key, v) },
+        h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, v)),
+        h('span', { class: 'row-ref' }, String(counts.get(v.toLowerCase()) || 0)))))))));
+  if (!vals.length) grid.append(h('p', { class: 'empty-small' }, `Keine ${label}`));
+  renderAzBar(vals.length > 30 ? groups : []);
+}
 function filteredScores() {
   const q = state.query.trim().toLowerCase();
   const f = state.filter;
   const eq = (arr, v) => !v || arr.some((x) => x.toLowerCase() === v.toLowerCase());
   const list = scores.filter((s) => matchesQuery(s, q)
-    && eq(valuesOf(s, 'instruments'), f.instruments) && eq(valuesOf(s, 'genre'), f.genre) && eq(valuesOf(s, 'tags'), f.tags));
+    && eq(valuesOf(s, 'instruments'), f.instruments) && eq(valuesOf(s, 'genre'), f.genre) && eq(valuesOf(s, 'tags'), f.tags) && eq(valuesOf(s, 'composer'), f.composer || '')
+    && (state.lib !== 'recent' || s.opened));
   const sorters = {
     title: (a, b) => collator.compare(a.title, b.title),
     composer: (a, b) => collator.compare(a.composer || '￿', b.composer || '￿') || collator.compare(a.title, b.title),
@@ -662,7 +751,7 @@ function filteredScores() {
     opened: (a, b) => (b.opened || 0) - (a.opened || 0) || collator.compare(a.title, b.title),
     added: (a, b) => b.added - a.added,
   };
-  return list.sort(sorters[settings.sort] || sorters.title);
+  return list.sort(state.lib === 'recent' ? sorters.opened : sorters[settings.sort] || sorters.title);
 }
 
 function toggleSelect(s) {
@@ -709,7 +798,7 @@ function scoreRow(s) {
     // ID rechts, damit alle Titel bündig untereinander stehen
     s.ref ? h('span', { class: 'row-ref', title: 'ID' }, s.ref) : null,
     s.tags?.length ? h('span', { class: 'row-tags' }, s.tags.slice(0, 3).map((t) => h('span', { class: 'tag' }, t)), s.tags.length > 3 ? h('span', { class: 'tag more' }, `+${s.tags.length - 3}`) : null) : null),
-    state.selecting ? null : h('button', { class: 'btn row-more', 'aria-label': `Optionen für ${s.title}`, onclick: (e) => { e.stopPropagation(); scoreMenu(s); } }, icon('more')));
+    state.selecting ? null : h('button', { class: 'btn row-more', 'aria-label': `Optionen für ${s.title}`, onclick: (e) => { e.stopPropagation(); scoreMenu(s); } }, icon('info')));
 }
 
 // Anfangsbuchstabe für Gruppen und Sprungleiste (Umlaute zum Grundbuchstaben)
@@ -755,16 +844,24 @@ function renderFilters() {
   }
   const any = Object.values(state.filter).some(Boolean);
   box.replaceChildren(...selects);
-  if (any) box.append(h('button', { class: 'btn small ghost', onclick: () => { state.filter = { instruments: '', genre: '', tags: '' }; renderLibrary(); } }, 'Filter zurücksetzen'));
+  if (any) box.append(h('button', { class: 'btn small ghost', onclick: () => { state.filter = NO_FILTER(); renderLibrary(); } }, 'Filter zurücksetzen'));
   box.hidden = !selects.length;
 }
 
 function renderLibrary() {
   updateInboxBadge();
   renderFilters();
+  renderSide();
+  const sec = state.lib || 'all';
+  if (sec === 'setlists' || sec.startsWith('pick:')) { renderLibSection(sec); return; }
+  const af = activeFilter();
+  $('#lib-title').textContent = af ? af[1] : sec === 'recent' ? 'Zuletzt gespielt' : 'Alle Noten';
+  $('#lib-clear').hidden = !af;
+  $('#view-toggle').hidden = false;
+  renderSortSeg(sec !== 'recent');
   const list = filteredScores();
   const asList = settings.libView !== 'grid';
-  const groups = groupScores(list);
+  const groups = sec === 'recent' ? [{ key: '', label: '', letter: '', items: list }] : groupScores(list);
   const grouped = groups.length > 1 || (groups[0] && groups[0].label);
   const container = $('#score-grid');
   container.className = asList ? 'lib-list' : 'lib-grid';
@@ -772,7 +869,7 @@ function renderLibrary() {
     grouped ? h('h3', { class: 'group-head' }, h('span', {}, g.label), h('span', { class: 'group-count' }, g.items.length)) : null,
     h('div', { class: asList ? 'rows' : 'grid' }, g.items.map(asList ? scoreRow : scoreCard)))));
   const filtered = state.query.trim() || Object.values(state.filter).some(Boolean);
-  $('#lib-count').textContent = !scores.length ? '' : filtered ? `${list.length} von ${scores.length} Stücken` : `${scores.length} Stücke`;
+  $('#lib-count').textContent = !scores.length ? '' : filtered || sec === 'recent' ? `${list.length} von ${scores.length} Stücken` : `${scores.length} Stücke`;
   for (const b of $$('#view-toggle button')) b.classList.toggle('active', b.dataset.view === (asList ? 'list' : 'grid'));
   renderAzBar(grouped && list.length > 30 ? groups : []);
   $('#empty-library').hidden = scores.length > 0;
@@ -5678,6 +5775,7 @@ function setTab(tab) {
   $('#view-inbox').hidden = tab !== 'inbox';
   if (tab === 'setlists') renderSetlists();
   if (tab === 'inbox') { inboxIndex = 0; renderInbox(); }
+  renderSide();
   window.scrollTo(0, 0);
 }
 
@@ -5711,8 +5809,23 @@ function bindUI() {
   let searchTimer = null;
   search.addEventListener('input', () => {
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => { state.query = search.value; renderLibrary(); window.scrollTo(0, 0); }, scores.length > 200 ? 150 : 0);
+    searchTimer = setTimeout(() => {
+      state.query = search.value;
+      // Suchen zeigt immer Noten (aus Eingang/Setlists heraus), in Komponisten usw. wird die Liste gefiltert
+      if (state.tab !== 'library') setTab('library');
+      if (state.lib === 'setlists' || state.lib === 'recent') state.lib = 'all';
+      renderLibrary(); window.scrollTo(0, 0);
+    }, scores.length > 200 ? 150 : 0);
   });
+  search.addEventListener('keydown', (e) => { if (e.key === 'Enter') search.blur(); });
+  $('#btn-side').addEventListener('click', () => {
+    if (isWideSide()) { settings.sideHidden = !settings.sideHidden; saveSettings(); document.body.classList.toggle('side-collapsed', !!settings.sideHidden); }
+    else sideOpen(!document.body.classList.contains('side-open'));
+  });
+  document.body.classList.toggle('side-collapsed', !!settings.sideHidden);
+  $('#side-backdrop').addEventListener('click', () => sideOpen(false));
+  addEventListener('resize', () => { if (isWideSide()) sideOpen(false); });
+  $('#lib-clear').addEventListener('click', () => goLib(state.lib === 'recent' ? 'recent' : 'all'));
   for (const b of $$('#view-toggle button')) b.addEventListener('click', () => { settings.libView = b.dataset.view; saveSettings(); renderLibrary(); });
   bindAzBar();
   const topbar = $('.topbar');

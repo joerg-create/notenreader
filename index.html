@@ -30,12 +30,17 @@
 <body>
   <div id="app">
     <header class="topbar">
-      <div class="brand">
+      <button id="btn-side" class="tb-ic" aria-label="Seitenleiste ein- oder ausblenden" title="Seitenleiste"><span class="ic" data-icon="lines"></span></button>
+      <label class="search tb-search">
+        <span class="ic" data-icon="search"></span>
+        <input type="search" id="search" placeholder="Suchen: Titel, Komponist, ID, Tag …" autocomplete="off" enterkeyhint="search">
+      </label>
+      <div class="brand" hidden>
         <img src="icons/icon-192.png" alt="" width="32" height="32">
         <h1>Notenreader</h1>
         <span id="app-version" class="version"></span>
       </div>
-      <nav class="tabs" role="tablist">
+      <nav class="tabs" role="tablist" hidden>
         <button role="tab" data-tab="library" class="active">Noten</button>
         <button role="tab" data-tab="inbox">Eingang <span id="inbox-count" class="badge" hidden>0</span></button>
       </nav>
@@ -47,6 +52,8 @@
       </div>
     </header>
 
+    <div id="shell">
+    <aside id="side" aria-label="Bibliothek"></aside>
     <main>
       <section id="view-library">
         <div id="install-hint" class="hint" hidden>
@@ -55,11 +62,8 @@
         </div>
         <div id="lib-head" class="lib-head">
         <div class="toolbar">
-          <label class="search">
-            <span class="ic" data-icon="search"></span>
-            <input type="search" id="search" placeholder="Titel, ID, Instrument, Genre, Tag …" autocomplete="off">
-          </label>
-          <select id="sort" aria-label="Sortierung">
+          <div class="lib-titlebar"><h2 id="lib-title">Alle Noten</h2><span id="lib-count" class="lib-count"></span><button type="button" id="lib-clear" class="lib-clear" hidden>Filter aufheben</button></div>
+          <select id="sort" aria-label="Sortierung" hidden>
             <option value="title">Titel A–Z</option>
             <option value="composer">Komponist</option>
             <option value="ref">ID</option>
@@ -74,7 +78,7 @@
           <button id="btn-select" class="btn" hidden>Auswählen</button>
         </div>
         <div id="filters" class="filters" hidden></div>
-        <div id="lib-count" class="lib-count"></div>
+        <div id="sort-seg" class="lib-seg" role="group" aria-label="Sortierung"></div>
         </div>
         <nav id="az-bar" aria-label="Springen zu Buchstabe" hidden></nav>
         <div id="az-bubble" hidden></div>
@@ -91,6 +95,8 @@
       <section id="view-setlists" hidden></section>
       <section id="view-inbox" hidden></section>
     </main>
+    </div>
+    <div id="side-backdrop" hidden></div>
   </div>
 
   <div id="reader" hidden>
