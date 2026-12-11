@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.47.2';
+const APP_VERSION = '1.48.0';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -5675,9 +5675,44 @@ main();
 // Für Tests im Browser
 window.__notenreader = { deliver: (f, t, h) => deliverFiles(f, t, h), importFiles, R, settings, exportSync, importSync, db, editScore, skewOfCanvas, scoreById: (id) => scoreById(id) };
 // Schnittstelle für die iPad/iPhone-App (iCloud-Abgleich, Kurzbefehle)
+
+/* 1.48: Dateien, die andere Apps an den Notenreader schicken (Teilen-Menü, AirDrop, „Öffnen in …“) */
+function nativeFileLike({ token, name, size }) {
+  const read = async (a, b) => {
+    const r = await nfCall('inRead', { token, offset: a, length: Math.max(0, Math.min(b, size) - a) });
+    return Uint8Array.from(atob(r?.b64 || ''), (c) => c.charCodeAt(0)).buffer;
+  };
+  const f = {
+    name, size,
+    slice: (a = 0, b = size) => ({ arrayBuffer: () => read(a, b) }),
+    async arrayBuffer() { const parts = []; for (let o = 0; o < size; o += 3 * 1024 * 1024) parts.push(new Uint8Array(await read(o, o + 3 * 1024 * 1024))); return new Blob(parts).arrayBuffer(); },
+    async text() { return new TextDecoder().decode(await f.arrayBuffer()); },
+  };
+  return f;
+}
+async function openIncomingFile(info) {
+  await appReady;
+  const name = String(info?.name || 'Datei');
+  try {
+    if (!$('#reader').hidden) closeReader();
+    const nf = nativeFileLike({ token: info.token, name, size: +info.size || 0 });
+    if (/\.json$/i.test(name)) await importBackup(nf);
+    else {
+      const type = /\.pdf$/i.test(name) ? 'application/pdf' : '';
+      const file = new File([await nf.arrayBuffer()], name, { type });
+      await importFiles([file]);
+    }
+  } catch (e) {
+    console.error(e);
+    toast(`„${name}“ ließ sich nicht übernehmen: ${e.message || e}`, 8000);
+  } finally { nfCall('inDone', { token: info?.token }).catch(() => {}); }
+}
 window.notenreaderApp = {
   version: APP_VERSION,
-  features: ['pdfIds', 'listScores', 'ready'],
+  features: ['pdfIds', 'listScores', 'ready', 'incoming'],
+  // 1.48: Datei aus dem Teilen-Menü / „Öffnen in Notenreader“. Die App ruft openIncoming({token, name, size}) auf;
+  // gelesen wird stückweise über inRead {token, offset, length} → {b64}, am Ende inDone {token}.
+  openIncoming: (info) => openIncomingFile(info),
   // Erfüllt, sobald Stücke, Setlists und Anmerkungen aus dem Speicher geladen sind
   ready: appReady,
   listScores: () => scores.map((s) => ({ id: s.id, size: s.size || 0, syncedIn: !!s.syncedIn })),
