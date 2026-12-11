@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '1.47.1';
+const APP_VERSION = '1.47.2';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -597,7 +597,7 @@ async function importMenu() {
         pickOption({ iconName: 'plus', title: 'PDF-Dateien', sub: 'Eine oder viele Dateien, optional zusammen mit einer CSV-Tabelle', accept: 'application/pdf,.pdf,.csv,.tsv,text/csv,.4sb,.4sc', multiple: true, onFiles: (f) => importFiles(f) }),
         supportsDir ? pickOption({ iconName: 'folder', title: 'Ganzer Ordner', sub: 'Alle PDFs darin, auch in Unterordnern. Liegt eine CSV-Tabelle dabei, werden ihre Schlagwörter übernommen.', directory: true, multiple: true, onFiles: (f) => importFiles(f) }) : null,
         pickOption({ iconName: 'list', title: 'Nur Schlagwörter aus Tabelle', sub: 'CSV-Datei, z. B. Metadaten-Export aus forScore, für schon importierte Stücke', accept: '.csv,.tsv,.txt,text/csv', onFiles: (f) => importFiles(f) }),
-        pickOption({ iconName: 'download', title: 'Notenreader-Sicherung', sub: 'Von einem anderen Gerät', onFiles: (f) => importBackup(f[0]) })),
+        pickOption({ iconName: 'download', title: 'Notenreader-Sicherung', sub: 'Von einem anderen Gerät', accept: '.json,application/json', onFiles: (f) => importBackup(f[0]) })),
       isTouchApple ? null : h('p', { class: 'note drop-hint' }, 'Tipp: Du kannst Dateien (PDFs, CSV, .4sb) auch einfach aus dem Finder in dieses Fenster ziehen.'),
     ],
     actions: [{ label: 'Abbrechen', value: null }],
@@ -4762,12 +4762,12 @@ async function openSettings(startPage) {
       h('p', { class: 'note' }, 'Tags, Anmerkungen, Setlists und neue Noten per Datei austauschen: hier exportieren, in iCloud Drive sichern und auf dem anderen Gerät einlesen. Die neuere Änderung gewinnt.'),
       h('div', { class: 'menu' },
         h('button', { type: 'button', class: 'btn', onclick: () => { $('#dlg').closeWith(null); exportSync(); } }, icon('upload'), 'Abgleich exportieren'),
-        pickOption({ iconName: 'download', title: 'Abgleich einlesen', sub: 'Bei mehreren Teilen alle markieren', multiple: true, onFiles: (f) => importFiles2(f) })),
+        pickOption({ iconName: 'download', title: 'Abgleich einlesen', sub: 'Bei mehreren Teilen alle markieren', accept: '.json,application/json', multiple: true, onFiles: (f) => importFiles2(f) })),
       h('div', { class: 'section-title' }, 'Sicherung'),
       h('p', { class: 'note' }, 'Eine Sicherung enthält alle PDFs, Anmerkungen und Setlists dieses Geräts.'),
       h('div', { class: 'menu' },
         h('button', { type: 'button', class: 'btn', onclick: () => { $('#dlg').closeWith(null); exportBackup(); } }, icon('download'), 'Sicherung exportieren'),
-        pickOption({ iconName: 'upload', title: 'Sicherung einlesen', sub: 'Notenreader-Sicherung (.json)', onFiles: (f) => importBackup(f[0]) })),
+        pickOption({ iconName: 'upload', title: 'Sicherung einlesen', sub: 'Notenreader-Sicherung (.json)', accept: '.json,application/json', onFiles: (f) => importBackup(f[0]) })),
       nasSettingsSection(),
       h('div', { class: 'section-title' }, 'PDFs'),
       h('p', { class: 'note' }, 'Alle Noten als einzelne PDF-Dateien in einer ZIP-Datei, mit dem ursprünglichen Dateinamen. Anmerkungen sind darin nicht enthalten.'),
