@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '2.0.3';
+const APP_VERSION = '2.1.0';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -1035,11 +1035,13 @@ async function editScore(s) {
   const r = await dialog({
     title: 'Stück bearbeiten',
     body: [
+      // Fokus nicht ins Titelfeld, damit auf dem iPhone nicht sofort die Tastatur aufgeht
+      h('div', { tabindex: '-1', autofocus: '', style: 'outline:none;height:0' }),
       field('Titel', title),
+      field('Tags, mit Komma getrennt', tags), suggestChips(tags, allValues('tags')),
       h('div', { class: 'field-row' }, field('ID', ref), field('Genre', genre)),
       field('Komponist / Interpret', composer),
       field('Instrument(e), mit Komma getrennt', instruments), suggestChips(instruments, allValues('instruments')),
-      field('Tags, mit Komma getrennt', tags), suggestChips(tags, allValues('tags')),
       field('Suchbegriffe', keywords),
       h('div', { class: 'field' }, h('span', {}, 'Verknüpfte Stimmen'), parts.el),
       datalist('dl-genre', allValues('genre')), datalist('dl-composer', composers),
@@ -5928,6 +5930,9 @@ function bindUI() {
   $('#r-sets').addEventListener('click', () => togglePanel('sets'));
   for (const k of ['marks', 'sync', 'more', 'tools', 'search']) $(PANEL_BTNS[k]).addEventListener('click', () => togglePanel(k));
   $('#r-gear').addEventListener('click', () => { closePanel(); chooseView(); });
+  // Tipp auf den Titel oben: Titel und Schlagwörter bearbeiten (wie forScore)
+  { const t = $('.fs-pill .r-title'); t.setAttribute('role', 'button'); t.setAttribute('aria-label', 'Titel und Schlagwörter bearbeiten');
+    t.addEventListener('click', (e) => { e.stopPropagation(); if ($('#reader').classList.contains('locked') || !R.score) return; closePanel(); editScore(R.score); }); }
   addEventListener('resize', () => { if (panelKind) closePanel(); });
   $('#reader').addEventListener('pointerdown', (e) => { if (panelKind && !e.target.closest('#r-panel, #dlg, ' + Object.values(PANEL_BTNS).join(', '))) closePanel(); }, true);
   $('#a-clear').addEventListener('click', clearPageAnnos);

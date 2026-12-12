@@ -1286,3 +1286,8 @@ body.side-collapsed #side { display: none; }
 .row-item, .card { scroll-margin-top: calc(var(--topbar-h, 60px) + var(--libhead-h, 0px) + 12px); }
 @keyframes flashMark { 0%, 60% { background: color-mix(in srgb, var(--accent) 45%, var(--surface)); } 100% { } }
 .row-item.flash-mark { animation: flashMark 1.2s ease-out; }
+
+/* 2.1.0: Titel oben antippbar → Bearbeiten */
+.fs-pill .r-title { cursor: pointer; border-radius: 8px; -webkit-tap-highlight-color: transparent; }
+.fs-pill .r-title:active { background: rgba(255,255,255,.12); }
+#reader.locked .fs-pill .r-title { cursor: default; }
