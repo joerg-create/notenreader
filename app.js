@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '2.1.0';
+const APP_VERSION = '2.2.0';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -887,6 +887,7 @@ function renderLibrary() {
   }
   document.body.classList.toggle('has-select-bar', state.selecting);
   if (state.reveal && $('#reader').hidden) revealMarked();
+  renderResumeBar();
 }
 
 // Sprungleiste A–Z am rechten Rand
@@ -1685,6 +1686,8 @@ async function openReader(queue, qi = 0, opts = {}) {
   R.queue = queue; R.qi = qi; R.setlist = opts.setlist || null;
   { const q0 = queue[qi]; if ((q0?.id ?? q0) !== state.markId) { state.markId = null; for (const m of $$('#score-grid .marked')) m.classList.remove('marked'); } }
   $('#reader').hidden = false;
+  state.resumeHidden = null;
+  renderResumeBar();
   document.body.classList.add('reading');
   history.pushState({ reader: true }, '');
   setAnnotate(false);
@@ -2399,6 +2402,27 @@ function revealMarked() {
   const go = () => el.scrollIntoView({ block: 'center' });
   go(); requestAnimationFrame(() => requestAnimationFrame(go));
   el.classList.remove('flash-mark'); void el.offsetWidth; el.classList.add('flash-mark');
+}
+function resumeLastRead() {
+  const last = state.lastRead;
+  if (!last || !scoreById(last.id)) return;
+  const sl = last.sl && setlists.find((x) => x.id === last.sl);
+  const ids = sl ? sl.items.filter((x) => scoreById(x)) : [];
+  const qi = sl ? ids.indexOf(last.id) : -1;
+  if (sl && qi >= 0) openReader(ids, qi, { setlist: sl }); else openReader([last.id], 0);
+}
+function renderResumeBar() {
+  const bar = $('#resume-bar');
+  if (!bar) return;
+  const last = state.lastRead;
+  const s = last && scoreById(last.id);
+  const sl = last?.sl && setlists.find((x) => x.id === last.sl);
+  const show = !!s && $('#reader').hidden && state.resumeHidden !== s.id && !state.selecting && state.tab !== 'inbox';
+  bar.hidden = !show;
+  document.body.classList.toggle('has-resume', show);
+  if (!show) return;
+  bar.querySelector('.rb-t').textContent = s.title + (sl ? ` · ${sl.name}` : '');
+  bar.querySelector('.rb-pg').textContent = s.lastPage > 1 ? `S. ${s.lastPage}` : '';
 }
 function closeReader() {
   hideJumpBack();
@@ -5806,6 +5830,7 @@ function setTab(tab) {
   $('#view-inbox').hidden = tab !== 'inbox';
   if (tab === 'setlists') renderSetlists();
   if (tab === 'inbox') { inboxIndex = 0; renderInbox(); }
+  renderResumeBar();
   renderSide();
   window.scrollTo(0, 0);
 }
@@ -5927,6 +5952,12 @@ function bindUI() {
   $('#a-prev').addEventListener('click', () => goPrev());
   $('#a-next').addEventListener('click', () => goNext());
   $('#r-lib').addEventListener('click', () => togglePanel('lib'));
+  // 2.2: direkter Weg zur Hauptseite (springt zum Stück) und zurück über „Weiterspielen“
+  $('#r-home').addEventListener('click', () => { closePanel(); showInLibrary(R.score); });
+  $('#resume-bar').addEventListener('click', (e) => {
+    if (e.target.closest('.rb-x')) { state.resumeHidden = state.lastRead?.id; renderResumeBar(); return; }
+    resumeLastRead();
+  });
   $('#r-sets').addEventListener('click', () => togglePanel('sets'));
   for (const k of ['marks', 'sync', 'more', 'tools', 'search']) $(PANEL_BTNS[k]).addEventListener('click', () => togglePanel(k));
   $('#r-gear').addEventListener('click', () => { closePanel(); chooseView(); });
