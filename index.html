@@ -151,8 +151,13 @@
     <div id="anno-bar" class="rbar" hidden>
       <div class="anno-head">
         <span class="ab-grip" aria-label="Leiste verschieben" title="Ziehen zum Verschieben, Doppeltipp: oben/unten"><span class="ic" data-icon="grip"></span></span>
-        <button class="btn small" id="a-cancel">Abbrechen</button>
+        <button class="btn small" id="a-cancel" aria-label="Abbrechen"><span class="ac-l">Abbrechen</span><span class="ac-x"><span class="ic" data-icon="x"></span></span></button>
         <div class="anno-nav"><button class="btn icon" id="a-prev" aria-label="Vorige Seite"><span class="ic" data-icon="back"></span></button><span id="a-page"></span><button class="btn icon" id="a-next" aria-label="Nächste Seite"><span class="ic" data-icon="chev"></span></button></div>
+        <div class="anno-acts">
+          <button class="tool" id="a-undo" aria-label="Rückgängig"><span class="ic" data-icon="undo"></span></button>
+          <button class="tool" id="a-redo" aria-label="Wiederholen"><span class="ic" data-icon="redo"></span></button>
+          <button class="tool" id="a-clear" aria-label="Seite leeren"><span class="ic" data-icon="trash"></span></button>
+        </div>
         <button class="btn small primary" id="a-done">Fertig</button>
         <span class="ab-grip" aria-label="Leiste verschieben" title="Ziehen zum Verschieben, Doppeltipp: oben/unten"><span class="ic" data-icon="grip"></span></span>
       </div>
@@ -176,10 +181,6 @@
         <button class="tool" data-size="1" aria-label="Dünn"><span class="sz s1"></span></button>
         <button class="tool" data-size="2" aria-label="Mittel"><span class="sz s2"></span></button>
         <button class="tool" data-size="3" aria-label="Dick"><span class="sz s3"></span></button>
-        <span class="sep"></span>
-        <button class="tool" id="a-undo" aria-label="Rückgängig"><span class="ic" data-icon="undo"></span></button>
-        <button class="tool" id="a-redo" aria-label="Wiederholen"><span class="ic" data-icon="redo"></span></button>
-        <button class="tool" id="a-clear" aria-label="Seite leeren"><span class="ic" data-icon="trash"></span></button>
       </div>
       <div id="preset-bar" hidden></div>
       <div id="color-bar" hidden></div>

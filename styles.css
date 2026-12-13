@@ -1307,3 +1307,20 @@ body.side-collapsed #side { display: none; }
 #resume-bar .rb-x { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; color: var(--muted, #999); }
 body.has-resume main { padding-bottom: calc(96px + var(--sab)); }
 body.has-resume #az-bar { bottom: calc(80px + var(--sab)); }
+
+/* 2.3.0: Rückgängig/Wiederholen/Leeren oben links neben „Fertig“ */
+#anno-bar .anno-head .anno-acts { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+#anno-bar .anno-head .anno-acts .tool { width: 44px; height: 44px; }
+#anno-bar .anno-head .anno-nav { margin: 0 auto; }
+@media (max-width: 560px) {
+  #anno-bar .anno-head .anno-acts { gap: 2px; }
+  #anno-bar .anno-head .anno-acts .tool { width: 34px; height: 34px; }
+}
+#reader #anno-bar #a-cancel .ac-x { display: none; }
+@media (max-width: 560px) {
+  #anno-bar #a-cancel { padding: 6px 8px; }
+  #reader #anno-bar #a-cancel .ac-l { display: none; }
+  #reader #anno-bar #a-cancel .ac-x { display: inline-flex; }
+  #anno-bar .anno-head { gap: 3px; }
+  #anno-bar .anno-nav .btn.icon { width: 26px; }
+}
