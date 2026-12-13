@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '2.3.1';
+const APP_VERSION = '2.3.2';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -142,6 +142,7 @@ function dialog({ title, body, actions = [], onOpen }) {
     d.onclose = () => { if (!d.open) resolve(result); }; // verspätetes close-Ereignis eines vorigen Dialogs ignorieren
     d.onclick = (e) => { if (e.target === d) close(null); };
     d.closeWith = close;
+    zoomForget(); // 2.3.2: offene Finger vergessen, wenn ein Dialog aufgeht
     d.showModal();
     onOpen?.(d);
   });
@@ -1684,6 +1685,7 @@ function exitFullscreen() {
 async function openReader(queue, qi = 0, opts = {}) {
   enterFullscreen();
   R.queue = queue; R.qi = qi; R.setlist = opts.setlist || null;
+  zoomForget();
   { const q0 = queue[qi]; if ((q0?.id ?? q0) !== state.markId) { state.markId = null; for (const m of $$('#score-grid .marked')) m.classList.remove('marked'); } }
   $('#reader').hidden = false;
   state.resumeHidden = null;
@@ -3078,6 +3080,11 @@ function zoomMove(e) {
     e.stopImmediatePropagation(); e.preventDefault();
   }
 }
+function zoomForget(id) {
+  if (id == null) Z.touches.clear(); else Z.touches.delete(id);
+  if (Z.pinch && Z.touches.size < 2) Z.pinch = null;
+  if (Z.pan && (id == null || Z.pan.id === id)) Z.pan = null;
+}
 function zoomUp(e) {
   if (!Z.touches.has(e.pointerId)) return;
   Z.touches.delete(e.pointerId);
@@ -3092,6 +3099,11 @@ function initZoom() {
   st.addEventListener('pointermove', zoomMove, true);
   st.addEventListener('pointerup', zoomUp, true);
   st.addEventListener('pointercancel', zoomUp, true);
+  // 2.3.2: Loslassen außerhalb von #stage (z. B. über einem Dialog) trotzdem austragen,
+  // sonst zählt jede neue Berührung als zweiter Finger und der Leser reagiert nicht mehr
+  const tidy = (e) => { if (Z.touches.has(e.pointerId) && !st.contains(e.target)) zoomForget(e.pointerId); };
+  window.addEventListener('pointerup', tidy, true);
+  window.addEventListener('pointercancel', tidy, true);
   // Safari: eigene Zoom-Geste der Seite abfangen
   // Safari-Gesten als Ersatz, falls die Zwei-Finger-Pointer nicht ankommen (z. B. Ansicht „Breite füllen“)
   st.addEventListener('gesturestart', (e) => {
@@ -3583,6 +3595,23 @@ function drawLink(ctx, s, W, H) {
   ctx.restore();
   boxCache.set(s, [x0 / W, y0 / H, bw / W, bh / H]);
 }
+// Dialog erst nach dem Loslassen öffnen: sonst hält die Seite den Finger (Pointer-Capture)
+// und der nachfolgende Klick landet im Dialog (auf iOS hing die App dabei)
+function afterRelease(el, e) {
+  try { el.releasePointerCapture?.(e.pointerId); } catch { /* egal */ }
+  return new Promise((res) => {
+    let done = false;
+    const fin = () => { if (done) return; done = true; window.removeEventListener('pointerup', fin, true); window.removeEventListener('pointercancel', fin, true); clearTimeout(t);
+      // den Klick nach dem Loslassen abfangen, dann erst öffnen
+      const eat = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+      window.addEventListener('click', eat, true);
+      setTimeout(() => { window.removeEventListener('click', eat, true); res(); }, 120);
+    };
+    const t = setTimeout(fin, 1500);
+    window.addEventListener('pointerup', fin, true);
+    window.addEventListener('pointercancel', fin, true);
+  });
+}
 async function askLink(item) {
   const n = R.doc?.numPages || 1;
   const page = h('input', { type: 'number', inputmode: 'numeric', min: 1, max: n, value: item.tp || 1 });
@@ -3599,7 +3628,6 @@ async function askLink(item) {
       field('Beschriftung (freiwillig)', label),
     ],
     actions: [{ label: 'Abbrechen', value: null }, { label: 'Übernehmen', value: 'ok', primary: true }],
-    onOpen: () => page.select(),
   });
   if (r !== 'ok') return false;
   item.tp = Math.max(1, Math.min(n, Math.round(+page.value || 1)));
@@ -3854,6 +3882,7 @@ async function onDrawDown(e) {
       if (hit.t === 'link' && R.sel?.item === hit) {
         // zweites Antippen: Ziel ändern
         const before = snapshot(view.n);
+        await afterRelease(wrap, e);
         if (await askLink(hit)) { pushUndo({ n: view.n, strokes: before }); saveAnnos(view.n); paintAnnos(view); }
         return;
       }
@@ -3909,6 +3938,7 @@ async function onDrawDown(e) {
   if (R.tool === 'link') {
     drawing = null;
     const item = { t: 'link', x, y, s: 0.024, tp: Math.min(R.doc.numPages, view.n + 1), ty: 0, label: '' };
+    await afterRelease(wrap, e);
     if (!await askLink(item)) return;
     addItem(view, item, before);
     return;
