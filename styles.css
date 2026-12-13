@@ -1324,3 +1324,6 @@ body.has-resume #az-bar { bottom: calc(80px + var(--sab)); }
   #anno-bar .anno-head { gap: 3px; }
   #anno-bar .anno-nav .btn.icon { width: 26px; }
 }
+
+/* 2.3.1: gefährliche Hauptaktion in Dialogen weiß auf Rot (war rot auf Blau) */
+#dlg .btn.primary.danger, .btn.primary.danger { background: var(--danger, #e5484d); border-color: var(--danger, #e5484d); color: #fff; }
