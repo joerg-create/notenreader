@@ -1327,3 +1327,9 @@ body.has-resume #az-bar { bottom: calc(80px + var(--sab)); }
 
 /* 2.3.1: gefährliche Hauptaktion in Dialogen weiß auf Rot (war rot auf Blau) */
 #dlg .btn.primary.danger, .btn.primary.danger { background: var(--danger, #e5484d); border-color: var(--danger, #e5484d); color: #fff; }
+/* 2.4: Schriftauswahl mit Vorschau */
+#a-text-font-btn { flex: none; max-width: 34vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 8px 12px; border-radius: 10px; border: 1px solid rgba(0,0,0,.15); background: rgba(255,255,255,.9); color: #1c1c1e; cursor: pointer; }
+#text-fonts { position: absolute; bottom: calc(100% + 8px); left: 12px; z-index: 7; display: flex; flex-direction: column; gap: 2px; min-width: 240px; max-height: 60vh; overflow-y: auto; padding: 8px; border-radius: 14px; background: rgba(250,250,252,.97); box-shadow: 0 8px 30px rgba(0,0,0,.3); }
+#text-fonts[hidden] { display: none; }
+#text-fonts .tf-opt { text-align: left; padding: 10px 14px; border: 0; border-radius: 10px; background: transparent; color: #1c1c1e; cursor: pointer; white-space: nowrap; }
+#text-fonts .tf-opt.on { background: color-mix(in srgb, var(--accent, #1fa8e0) 18%, transparent); box-shadow: inset 0 0 0 2px var(--accent, #1fa8e0); }
