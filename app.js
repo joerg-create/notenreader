@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '2.3.2';
+const APP_VERSION = '2.4.0';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -3258,6 +3258,17 @@ function initTextStyle() {
     }
   };
   fs.addEventListener('change', change); ss.addEventListener('change', change);
+  // 2.4: Schriftauswahl mit Vorschau (jede Schrift in ihrer eigenen Schrift), Eingabefeld zeigt die gewählte Schrift
+  const fb = $('#a-text-font-btn'), fpop = $('#text-fonts');
+  fpop.replaceChildren(...TEXT_FONTS.map(([k, name, css]) => h('button', { type: 'button', class: 'tf-opt', 'data-f': k, style: `font:${css(19)}`, onclick: () => {
+    fpop.hidden = true;
+    if (fs.value !== k) { fs.value = k; fs.dispatchEvent(new Event('change')); }
+    syncFontBtn();
+  } }, name)));
+  fb.addEventListener('click', () => { fpop.hidden = !fpop.hidden; $('#text-colors').hidden = true; });
+  document.addEventListener('pointerdown', (e) => { if (!fpop.hidden && !e.target.closest('#text-fonts, #a-text-font-btn')) fpop.hidden = true; }, true);
+  fs.addEventListener('change', syncFontBtn);
+  syncFontBtn();
   // 1.46: Textfarbe (Jörgs Wunsch), gilt für neue Texte und den ausgewählten Text
   const cb = $('#a-text-color'), pop = $('#text-colors');
   const setSw = (c) => { cb.style.setProperty('--tc', c); for (const b of pop.children) b.classList.toggle('on', b.dataset.c === c); };
@@ -3271,15 +3282,24 @@ function initTextStyle() {
       const v = viewOfPage(sel.n); if (v) paintAnnos(v);
     }
   } })));
-  cb.addEventListener('click', () => { pop.hidden = !pop.hidden; });
+  cb.addEventListener('click', () => { pop.hidden = !pop.hidden; $('#text-fonts').hidden = true; });
   document.addEventListener('pointerdown', (e) => { if (!pop.hidden && !e.target.closest('#text-colors, #a-text-color')) pop.hidden = true; }, true);
   setSw(textStyle().c);
   syncTextStyle.setSw = setSw;
+}
+function syncFontBtn() {
+  const fs = $('#a-text-font'), fb = $('#a-text-font-btn');
+  if (!fs || !fb) return;
+  const [k, name, css] = TEXT_FONTS.find(([f]) => f === fs.value) || TEXT_FONTS[0];
+  fb.textContent = name; fb.style.font = css(16);
+  $('#a-text-in').style.font = css(17);
+  for (const b of $$('#text-fonts .tf-opt')) b.classList.toggle('on', b.dataset.f === k);
 }
 function syncTextStyle(item) {
   const fs = $('#a-text-font'), ss = $('#a-text-size');
   if (!fs || !item || item.t !== 'text') return;
   fs.value = item.f || 'kursiv';
+  syncFontBtn();
   ss.value = String(TEXT_SIZES.reduce((a, b) => (Math.abs(b[0] - item.s) < Math.abs(a[0] - item.s) ? b : a))[0]);
   syncTextStyle.setSw?.(item.c || '#111');
 }
@@ -3300,12 +3320,44 @@ function visiblePageView() {
   }
   return best;
 }
+// 2.4: vorhandenen Text ändern (ausgewählten Text noch einmal antippen)
+function startTextEdit(n, item) {
+  R.tool = 'text'; R.presetText = null;
+  if (R.sel?.item !== item) selectItem({ n, item });
+  R.editText = { n, item };
+  updateToolUI();
+  const inp = $('#a-text-in');
+  inp.value = item.txt;
+  $('#a-text-ok').textContent = 'Ändern';
+  syncTextStyle(item);
+  inp.focus();
+  try { inp.setSelectionRange(0, inp.value.length); } catch { /* egal */ }
+}
+function endTextEdit() {
+  if (!R.editText) return;
+  R.editText = null;
+  const inp = $('#a-text-in');
+  if (inp) { inp.value = ''; inp.blur(); }
+  const ok = $('#a-text-ok'); if (ok) ok.textContent = 'Auf die Noten';
+}
 function initTextBar() {
   const tb = $('#text-bar'), inp = $('#a-text-in');
   tb.addEventListener('submit', (e) => {
     e.preventDefault();
     const txt = inp.value.trim();
     if (!txt) { inp.focus(); return; }
+    if (R.editText) {
+      const { n, item } = R.editText;
+      if ((R.annos.get(n) || []).includes(item) && item.txt !== txt) {
+        const before = snapshot(n);
+        item.txt = txt;
+        pushUndo({ n, strokes: before }); saveAnnos(n);
+        const v = viewOfPage(n); if (v) paintAnnos(v);
+      }
+      endTextEdit();
+      toast('Text geändert');
+      return;
+    }
     const w = visiblePageView();
     if (!w) return;
     const view = w.view;
@@ -3316,7 +3368,7 @@ function initTextBar() {
     const before = snapshot(view.n);
     addItem(view, { t: 'text', txt, x, y, ...textStyle() }, before);
     inp.value = ''; inp.blur();
-    toast('Text zum Verschieben mit dem Finger ziehen');
+    toast('Text zum Verschieben ziehen, zum Ändern noch einmal antippen');
   });
   window.visualViewport?.addEventListener('resize', placeTextBar);
   window.visualViewport?.addEventListener('scroll', placeTextBar);
@@ -3775,6 +3827,7 @@ function updateToolUI() {
   $('#a-presets').classList.toggle('active', !!settings.showPresets);
   $('#preset-bar').hidden = !(R.annotate && settings.showPresets);
   const tb = $('#text-bar'), showText = R.annotate && R.tool === 'text' && !R.presetText;
+  if (!showText) endTextEdit();
   if (tb.hidden === showText) { tb.hidden = !showText; placeTextBar(); }
   if (!$('#preset-bar').hidden) buildPresetBar();
   placeRuler();
@@ -3835,6 +3888,7 @@ function selectItem(sel) {
   if (old) { const v = viewOfPage(old.n); if (v) paintAnnos(v); }
   if (sel) { const v = viewOfPage(sel.n); if (v) paintAnnos(v); }
   $('#a-delete').hidden = !sel;
+  if (R.editText && R.editText.item !== sel?.item) endTextEdit();
   if (sel?.item?.t === 'text') syncTextStyle(sel.item);
 }
 function deleteSelected() {
@@ -3886,8 +3940,10 @@ async function onDrawDown(e) {
         if (await askLink(hit)) { pushUndo({ n: view.n, strokes: before }); saveAnnos(view.n); paintAnnos(view); }
         return;
       }
+      const again = hit.t === 'text' && R.sel?.item === hit;
+      if (hit.t === 'text' && !again && !settings.textEditHint) { settings.textEditHint = 1; saveSettings(); toast('Ausgewählten Text noch einmal antippen, um ihn zu ändern'); }
       selectItem({ n: view.n, item: hit });
-      drawing = { view, mode: 'move', item: hit, start: [x, y], orig: structuredClone(hit), before: snapshot(view.n), id: e.pointerId };
+      drawing = { view, mode: 'move', item: hit, start: [x, y], orig: structuredClone(hit), before: snapshot(view.n), id: e.pointerId, again, sx: e.clientX, sy: e.clientY };
       return;
     }
     if (R.sel) selectItem(null);
@@ -3984,6 +4040,7 @@ function onDrawMove(e) {
   const [x, y] = pagePoint(view, e);
   const d = drawing;
   if (d.mode === 'move') {
+    if (d.again && !d.changed && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 8) return; // Antippen, nicht Ziehen
     const dx = x - d.start[0], dy = y - d.start[1];
     const it = d.item, o = d.orig;
     if (it.t === 'rect') { it.x = o.x + dx; it.y = o.y + dy; }
@@ -4092,6 +4149,7 @@ function onDrawUp(e) {
     if (d.item.t === 'stamp' && d.mode === 'resize') { settings.stampSize = d.item.s; saveSettings(); }
     if (d.changed) { if (d.before) pushUndo({ n: d.view.n, strokes: d.before }); saveAnnos(d.view.n); }
     paintAnnos(d.view);
+    if (d.mode === 'move' && d.again && !d.changed && e.type === 'pointerup') startTextEdit(d.view.n, d.item);
     return;
   }
   if (d.mode === 'create-rect') {
