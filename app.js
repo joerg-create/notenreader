@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '2.4.0';
+const APP_VERSION = '2.5.0';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -3571,6 +3571,122 @@ function paintAnnos(view, extra) {
   for (const st of strokes) drawStroke(ctx, st, W, H);
   if (extra) drawStroke(ctx, extra, W, H);
   if (sel && strokes.includes(sel)) drawSelection(ctx, sel, W, H);
+  if (R.group && R.group.n === view.n) drawGroup(ctx, W, H);
+  if (R.lassoPts && R.lassoPts.n === view.n) drawLassoPath(ctx, R.lassoPts.p, W, H);
+}
+// 2.5: Lasso-Auswahl (Auswahl-Werkzeug: auf freier Fläche umkreisen) für Striche und Zeichen
+function moveItemBy(it, o, dx, dy) {
+  if (it.t === 'rect') { it.x = o.x + dx; it.y = o.y + dy; }
+  else if (it.t === 'hairpin' || it.t === 'line') { it.x1 = o.x1 + dx; it.x2 = o.x2 + dx; it.y1 = o.y1 + dy; it.y2 = o.y2 + dy; }
+  else if (it.t === 'staff') { it.x1 = o.x1 + dx; it.x2 = o.x2 + dx; it.y = o.y + dy; }
+  else if (Array.isArray(o.p)) { it.p = o.p.map((v, i) => v + (i % 2 ? dy : dx)); }
+  else { it.x = o.x + dx; it.y = o.y + dy; }
+}
+function itemBox(it) {
+  if (Array.isArray(it.p) && it.p.length >= 2) {
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (let i = 0; i < it.p.length; i += 2) { x0 = Math.min(x0, it.p[i]); x1 = Math.max(x1, it.p[i]); y0 = Math.min(y0, it.p[i + 1]); y1 = Math.max(y1, it.p[i + 1]); }
+    const w2 = (it.w || 0) / 2;
+    return [x0 - w2, y0 - w2, x1 - x0 + 2 * w2, y1 - y0 + 2 * w2];
+  }
+  return boxCache.get(it) || null;
+}
+function groupItems() {
+  const g = R.group;
+  if (!g) return [];
+  const list = R.annos.get(g.n) || [];
+  return g.items.filter((it) => list.includes(it));
+}
+function groupBox() {
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (const it of groupItems()) {
+    const b = itemBox(it); if (!b) continue;
+    x0 = Math.min(x0, b[0]); y0 = Math.min(y0, b[1]); x1 = Math.max(x1, b[0] + b[2]); y1 = Math.max(y1, b[1] + b[3]);
+  }
+  return x1 < x0 ? null : [x0, y0, x1 - x0, y1 - y0];
+}
+function drawGroup(ctx, W, H) {
+  const b = groupBox();
+  if (!b) return;
+  const dpr = W / ctx.canvas.clientWidth || 1, pad = 8 * dpr;
+  ctx.save();
+  ctx.fillStyle = 'rgba(31,168,224,.08)';
+  ctx.strokeStyle = '#1fa8e0'; ctx.lineWidth = 2 * dpr; ctx.setLineDash([6 * dpr, 4 * dpr]);
+  ctx.fillRect(b[0] * W - pad, b[1] * H - pad, b[2] * W + 2 * pad, b[3] * H + 2 * pad);
+  ctx.strokeRect(b[0] * W - pad, b[1] * H - pad, b[2] * W + 2 * pad, b[3] * H + 2 * pad);
+  ctx.restore();
+}
+function drawLassoPath(ctx, p, W, H) {
+  if (p.length < 4) return;
+  const dpr = W / ctx.canvas.clientWidth || 1;
+  ctx.save();
+  ctx.strokeStyle = '#1fa8e0'; ctx.lineWidth = 2 * dpr; ctx.setLineDash([5 * dpr, 4 * dpr]);
+  ctx.fillStyle = 'rgba(31,168,224,.06)';
+  ctx.beginPath(); ctx.moveTo(p[0] * W, p[1] * H);
+  for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i] * W, p[i + 1] * H);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.restore();
+}
+function inPoly(x, y, p, ratio) {
+  let inside = false;
+  for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+    const xi = p[i], yi = p[i + 1] * ratio, xj = p[j], yj = p[j + 1] * ratio, yy = y * ratio;
+    if ((yi > yy) !== (yj > yy) && x < ((xj - xi) * (yy - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+function lassoPick(view, poly) {
+  const ratio = view.cssH / view.cssW;
+  return (R.annos.get(view.n) || []).filter((it) => {
+    if (Array.isArray(it.p) && it.p.length >= 2) {
+      let n = 0, k = 0;
+      for (let i = 0; i < it.p.length; i += 2) { k++; if (inPoly(it.p[i], it.p[i + 1], poly, ratio)) n++; }
+      return n / k >= 0.5;
+    }
+    const b = itemBox(it);
+    return !!b && inPoly(b[0] + b[2] / 2, b[1] + b[3] / 2, poly, ratio);
+  });
+}
+function clearGroup() {
+  const g = R.group;
+  R.group = null;
+  updateGroupBar();
+  if (g) { const v = viewOfPage(g.n); if (v) paintAnnos(v); }
+}
+function updateGroupBar() {
+  const bar = $('#group-bar');
+  if (!bar) return;
+  const items = R.annotate ? groupItems() : [];
+  bar.hidden = !items.length;
+  if (items.length) bar.querySelector('.gb-count').textContent = items.length === 1 ? '1 ausgewählt' : `${items.length} ausgewählt`;
+}
+const RECOLOR = ['pen', 'hl', 'text', 'stamp', 'hairpin'];
+function groupEdit(fn) {
+  const g = R.group, items = groupItems();
+  if (!g || !items.length) return;
+  const before = snapshot(g.n);
+  fn(items, g);
+  pushUndo({ n: g.n, strokes: before }); saveAnnos(g.n);
+  const v = viewOfPage(g.n); if (v) paintAnnos(v);
+  updateGroupBar();
+}
+function initGroupBar() {
+  const bar = $('#group-bar');
+  bar.replaceChildren(
+    h('span', { class: 'gb-count' }),
+    ...PEN_COLORS.map(([c, name]) => h('button', { type: 'button', class: 'tc-sw', style: `background:${c}`, 'aria-label': name, title: `Färben: ${name}`, onclick: () => groupEdit((items) => {
+      for (const it of items) if (RECOLOR.includes(it.t)) it.c = c;
+    }) })),
+    h('button', { type: 'button', class: 'btn small', onclick: () => groupEdit((items, g) => {
+      const list = R.annos.get(g.n) || [];
+      const copies = items.map((it) => { const c = structuredClone(it); moveItemBy(c, it, 0.02, 0.02); return c; });
+      list.push(...copies); g.items = copies;
+    }) }, 'Duplizieren'),
+    h('button', { type: 'button', class: 'btn small danger', onclick: () => {
+      groupEdit((items, g) => { R.annos.set(g.n, (R.annos.get(g.n) || []).filter((x) => !items.includes(x))); });
+      clearGroup();
+    } }, 'Löschen'),
+    h('button', { type: 'button', class: 'btn small primary', onclick: () => clearGroup() }, 'Fertig'));
 }
 function ensureAnnoCanvas(view) {
   const w = Math.round(view.cssW * view.dpr), hh = Math.round(view.cssH * view.dpr);
@@ -3792,6 +3908,7 @@ async function drawAnnos(view) {
 function setAnnotate(on) {
   if (on && settings.locked) { lockHint(); return; }
   R.annotate = on;
+  if (!on && R.group) clearGroup();
   zoomApply();
   $('#anno-bar').hidden = !on;
   $('#reader-top').hidden = on;
@@ -3883,6 +4000,7 @@ function eraseAt(view, x, y) {
 }
 function viewOfPage(n) { return $$('#pages .page').map((w) => w.view).find((v) => v.n === n); }
 function selectItem(sel) {
+  if (R.group) clearGroup();
   const old = R.sel;
   R.sel = sel;
   if (old) { const v = viewOfPage(old.n); if (v) paintAnnos(v); }
@@ -3929,6 +4047,15 @@ async function onDrawDown(e) {
       return;
     }
   }
+  // 2.5: Lasso-Auswahl verschieben
+  if (R.tool === 'select' && R.group && R.group.n === view.n) {
+    const b = groupBox(), padX = 12 / view.cssW, padY = 12 / view.cssH;
+    if (b && x >= b[0] - padX && x <= b[0] + b[2] + padX && y >= b[1] - padY && y <= b[1] + b[3] + padY) {
+      const items = groupItems();
+      drawing = { view, mode: 'gmove', items, origs: items.map((it) => structuredClone(it)), start: [x, y], before: snapshot(view.n), id: e.pointerId };
+      return;
+    }
+  }
   // Vorhandenes Zeichen antippen = auswählen und verschieben (bei Zeichen-Werkzeugen)
   if (R.tool === 'select' || ITEM_FOR_TOOL[R.tool]) {
     const hit = hitItem(view, x, y);
@@ -3949,7 +4076,12 @@ async function onDrawDown(e) {
     if (R.sel) selectItem(null);
   }
   const before = snapshot(view.n);
-  if (R.tool === 'select') return;
+  if (R.tool === 'select') {
+    if (R.group) clearGroup();
+    R.lassoPts = { n: view.n, p: [x, y] };
+    drawing = { view, mode: 'lasso', id: e.pointerId };
+    return;
+  }
   if (R.tool === 'eraser') {
     drawing = { view, erase: true, before, changed: eraseAt(view, x, y), id: e.pointerId };
     return;
@@ -4039,6 +4171,18 @@ function onDrawMove(e) {
   const { view } = drawing;
   const [x, y] = pagePoint(view, e);
   const d = drawing;
+  if (d.mode === 'lasso') {
+    const p = R.lassoPts.p;
+    if (Math.hypot((x - p[p.length - 2]) * view.cssW, (y - p[p.length - 1]) * view.cssH) > 3) { p.push(x, y); paintAnnos(view); }
+    return;
+  }
+  if (d.mode === 'gmove') {
+    const dx = x - d.start[0], dy = y - d.start[1];
+    d.items.forEach((it, i) => moveItemBy(it, d.origs[i], dx, dy));
+    d.changed = true;
+    paintAnnos(view);
+    return;
+  }
   if (d.mode === 'move') {
     if (d.again && !d.changed && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 8) return; // Antippen, nicht Ziehen
     const dx = x - d.start[0], dy = y - d.start[1];
@@ -4145,6 +4289,21 @@ function onDrawUp(e) {
   if (!drawing || e.pointerId !== drawing.id) return;
   const d = drawing;
   drawing = null;
+  if (d.mode === 'lasso') {
+    const poly = R.lassoPts?.p || [];
+    R.lassoPts = null;
+    const items = poly.length >= 6 ? lassoPick(d.view, poly) : [];
+    if (items.length) { R.group = { n: d.view.n, items }; if (!settings.groupHint) { settings.groupHint = 1; saveSettings(); toast('Auswahl mit dem Finger verschieben, unten färben oder löschen'); } }
+    else if (poly.length >= 6) toast('Im Lasso liegen keine Anmerkungen');
+    else if (!settings.lassoHint) { settings.lassoHint = 1; saveSettings(); toast('Zum Auswählen mehrerer Striche einen Kreis um sie ziehen'); }
+    paintAnnos(d.view); updateGroupBar();
+    return;
+  }
+  if (d.mode === 'gmove') {
+    if (d.changed) { pushUndo({ n: d.view.n, strokes: d.before }); saveAnnos(d.view.n); }
+    paintAnnos(d.view);
+    return;
+  }
   if (d.mode === 'move' || d.mode === 'resize') {
     if (d.item.t === 'stamp' && d.mode === 'resize') { settings.stampSize = d.item.s; saveSettings(); }
     if (d.changed) { if (d.before) pushUndo({ n: d.view.n, strokes: d.before }); saveAnnos(d.view.n); }
@@ -6071,6 +6230,7 @@ function bindUI() {
     ci.addEventListener('change', apply);
   }
   initTextBar();
+  initGroupBar();
   initTextStyle();
   initPenPop();
   $('#a-presets').addEventListener('click', () => { settings.showPresets = !settings.showPresets; presetEdit = false; saveSettings(); updateToolUI(); });
