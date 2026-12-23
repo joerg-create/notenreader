@@ -1333,3 +1333,12 @@ body.has-resume #az-bar { bottom: calc(80px + var(--sab)); }
 #text-fonts[hidden] { display: none; }
 #text-fonts .tf-opt { text-align: left; padding: 10px 14px; border: 0; border-radius: 10px; background: transparent; color: #1c1c1e; cursor: pointer; white-space: nowrap; }
 #text-fonts .tf-opt.on { background: color-mix(in srgb, var(--accent, #1fa8e0) 18%, transparent); box-shadow: inset 0 0 0 2px var(--accent, #1fa8e0); }
+/* 2.5: Leiste für die Lasso-Auswahl */
+#group-bar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center;
+  padding: 10px calc(12px + var(--sar)) calc(10px + var(--sab)) calc(12px + var(--sal)); background: rgba(250,250,252,.86); box-shadow: 0 -1px 0 rgba(0,0,0,.1); color: #1c1c1e; }
+#group-bar[hidden] { display: none; }
+#group-bar .gb-count { font: 600 15px/1 system-ui, sans-serif; margin-right: 6px; }
+#group-bar .tc-sw { width: 32px; height: 32px; border-radius: 50%; border: 1px solid rgba(0,0,0,.25); cursor: pointer; padding: 0; flex: none; }
+#group-bar .btn.danger { color: #fff; background: #d2312d; }
+#group-bar .btn:not(.primary):not(.danger) { background: #e5e5ea; color: #1c1c1e; }
+@media (max-width: 600px) { #group-bar { gap: 6px; } #group-bar .tc-sw { width: 26px; height: 26px; } #group-bar .gb-count { flex-basis: 100%; text-align: center; margin: 0; } }
