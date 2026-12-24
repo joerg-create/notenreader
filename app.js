@@ -6,7 +6,7 @@ import { initPractice } from './practice.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const APP_VERSION = '2.5.0';
+const APP_VERSION = '2.5.1';
 
 /* ---------- Hilfsfunktionen ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -3328,6 +3328,7 @@ function startTextEdit(n, item) {
   updateToolUI();
   const inp = $('#a-text-in');
   inp.value = item.txt;
+  initTextBar.grow?.();
   $('#a-text-ok').textContent = 'Ändern';
   syncTextStyle(item);
   inp.focus();
@@ -3337,14 +3338,20 @@ function endTextEdit() {
   if (!R.editText) return;
   R.editText = null;
   const inp = $('#a-text-in');
-  if (inp) { inp.value = ''; inp.blur(); }
+  if (inp) { inp.value = ''; inp.style.height = ''; inp.blur(); }
   const ok = $('#a-text-ok'); if (ok) ok.textContent = 'Auf die Noten';
 }
+function cleanText(v) { return String(v || '').replace(/\r/g, '').split('\n').map((l) => l.replace(/\s+$/, '')).join('\n').replace(/^\n+|\n+$/g, '').trim(); }
 function initTextBar() {
   const tb = $('#text-bar'), inp = $('#a-text-in');
+  const grow = () => { inp.style.height = 'auto'; inp.style.height = Math.min(inp.scrollHeight + 2, 140) + 'px'; };
+  inp.addEventListener('input', grow);
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); tb.requestSubmit(); } });
+  grow.reset = () => { inp.style.height = ''; };
+  initTextBar.grow = grow;
   tb.addEventListener('submit', (e) => {
     e.preventDefault();
-    const txt = inp.value.trim();
+    const txt = cleanText(inp.value);
     if (!txt) { inp.focus(); return; }
     if (R.editText) {
       const { n, item } = R.editText;
@@ -3367,7 +3374,7 @@ function initTextBar() {
     const x = Math.min(0.85, Math.max(0.02, (cx - r.left) / r.width - 0.08)), y = Math.min(0.95, Math.max(0.05, (cy - r.top) / r.height));
     const before = snapshot(view.n);
     addItem(view, { t: 'text', txt, x, y, ...textStyle() }, before);
-    inp.value = ''; inp.blur();
+    inp.value = ''; inp.style.height = ''; inp.blur();
     toast('Text zum Verschieben ziehen, zum Ändern noch einmal antippen');
   });
   window.visualViewport?.addEventListener('resize', placeTextBar);
@@ -3735,13 +3742,17 @@ function drawGlyph(ctx, s, W, H) {
   ctx.font = s.t === 'stamp' ? `${px}px ${STAMP_FONT}` : textFontCss(s.f, px);
   ctx.textBaseline = 'alphabetic';
   const text = s.t === 'stamp' ? s.g : s.txt;
-  const m = ctx.measureText(text);
-  const left = m.actualBoundingBoxLeft || 0, right = m.actualBoundingBoxRight || m.width;
-  const asc = m.actualBoundingBoxAscent || px * 0.7, desc = m.actualBoundingBoxDescent || 0;
-  const bw = left + right, bh = asc + desc;
-  // (x, y) ist die Mitte des sichtbaren Zeichens
+  // 2.5.1: Texte dürfen mehrere Zeilen haben (linksbündig, Zeilenabstand 1,25)
+  const lines = s.t === 'text' ? String(text).split('\n') : [text];
+  const ms = lines.map((l) => ctx.measureText(l || ' '));
+  const lh = px * 1.25;
+  const left = Math.max(...ms.map((m) => m.actualBoundingBoxLeft || 0));
+  const right = Math.max(...ms.map((m) => m.actualBoundingBoxRight || m.width));
+  const asc = ms[0].actualBoundingBoxAscent || px * 0.7, desc = ms[ms.length - 1].actualBoundingBoxDescent || 0;
+  const bw = left + right, bh = asc + desc + (lines.length - 1) * lh;
+  // (x, y) ist die Mitte des sichtbaren Zeichens bzw. Textblocks
   const ox = s.x * W - bw / 2 + left, oy = s.y * H - bh / 2 + asc;
-  ctx.fillText(text, ox, oy);
+  lines.forEach((l, i) => ctx.fillText(l, ox, oy + i * lh));
   ctx.restore();
   boxCache.set(s, [(s.x * W - bw / 2) / W, (s.y * H - bh / 2) / H, bw / W, bh / H]);
 }
@@ -4134,9 +4145,9 @@ async function onDrawDown(e) {
   if (R.tool === 'text') {
     drawing = null;
     const inp = $('#a-text-in');
-    const txt = R.presetText || inp.value.trim();
+    const txt = R.presetText || cleanText(inp.value);
     if (!txt) { inp.focus(); return; }
-    if (!R.presetText) { inp.value = ''; inp.blur(); }
+    if (!R.presetText) { inp.value = ''; inp.style.height = ''; inp.blur(); }
     const item = { t: 'text', txt, x, y, ...textStyle() };
     addItem(view, item, before);
     return;

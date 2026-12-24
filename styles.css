@@ -798,7 +798,8 @@ body.scanning { overflow: hidden; }
 #text-bar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; gap: 8px; align-items: center;
   padding: 10px calc(12px + var(--sar)) calc(10px + var(--sab)) calc(12px + var(--sal)); background: rgba(30,31,36,.96); box-shadow: 0 -4px 16px rgba(0,0,0,.25); }
 #text-bar[hidden] { display: none; }
-#text-bar input { flex: 1; min-width: 0; font-size: 17px; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.2); background: #fff; color: #111; }
+#text-bar textarea { resize: none; line-height: 1.25; overflow-y: auto; font-family: inherit; }
+#text-bar input, #text-bar textarea { flex: 1; min-width: 0; font-size: 17px; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.2); background: #fff; color: #111; }
 #text-bar .btn { flex: none; }
 /* Vorlagen in der Werkzeugleiste */
 #preset-inline { display: contents; }
@@ -817,7 +818,7 @@ body.scanning { overflow: hidden; }
 #anno-bar .picker .dot.rainbow { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(#ff3b30, #ffcc00, #34c759, #00c7be, #007aff, #af52de, #ff2d55, #ff3b30); }
 #anno-bar .picker .cur { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #2a2b30; }
 #text-bar select { flex: none; font-size: 15px; padding: 9px 8px; border-radius: 10px; border: 1px solid rgba(255,255,255,.2); background: #3a3b42; color: #f2f2f2; max-width: 34vw; }
-@media (max-width: 600px) { #text-bar { flex-wrap: wrap; } #text-bar input { flex-basis: 100%; order: 3; } #text-bar .btn { order: 4; margin-left: auto; } }
+@media (max-width: 600px) { #text-bar { flex-wrap: wrap; } #text-bar input, #text-bar textarea { flex-basis: 100%; order: 3; } #text-bar .btn { order: 4; margin-left: auto; } }
 /* Mehrfachauswahl beim Zusammenstellen */
 .pick-tools { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
 .pick-info { flex: 1; font-size: 13px; color: var(--muted); }
@@ -925,7 +926,7 @@ body.scanning { overflow: hidden; }
 :root[data-theme=forscore-light] #stamp-bar .stamp.active { box-shadow: 0 0 0 2px rgba(10, 132, 214, .35); }
 :root[data-theme=forscore-light] .stamp-label { color: #8e8e93; }
 :root[data-theme=forscore-light] #text-bar { background: rgba(248,248,250,.97); box-shadow: 0 -1px 0 rgba(0,0,0,.14); }
-:root[data-theme=forscore-light] #text-bar input, :root[data-theme=forscore-light] #text-bar select { border-color: rgba(0,0,0,.18); background: #fff; color: #1c1c1e; }
+:root[data-theme=forscore-light] #text-bar input, :root[data-theme=forscore-light] #text-bar textarea, :root[data-theme=forscore-light] #text-bar select { border-color: rgba(0,0,0,.18); background: #fff; color: #1c1c1e; }
 :root[data-theme=forscore-light] #pen-pop, :root[data-theme=forscore-light] #r-panel { border: 1px solid rgba(0,0,0,.12); box-shadow: 0 12px 40px rgba(0,0,0,.18); }
 :root[data-theme=forscore-light] .seg .btn.active, :root[data-theme=forscore-light] .pr-tabs button.active, :root[data-theme=forscore-light] .card.selected .check,
 :root[data-theme=forscore-light] .card-more:hover, :root[data-theme=forscore-light] .row-more:hover, :root[data-theme=forscore-light] .pick-row.on .pick-mark { color: #fff; }
@@ -970,7 +971,7 @@ body.scanning { overflow: hidden; }
 }
 #reader #pen-pop .btn:not(.primary) { background: rgba(255,255,255,.7); color: #1c1c1e; border-color: rgba(0,0,0,.1); }
 #reader #text-bar { background: rgba(250,250,252,.72); box-shadow: 0 -1px 0 rgba(0,0,0,.1); }
-#reader #text-bar input, #reader #text-bar select { border-color: rgba(0,0,0,.15); background: rgba(255,255,255,.9); color: #1c1c1e; }
+#reader #text-bar input, #reader #text-bar textarea, #reader #text-bar select { border-color: rgba(0,0,0,.15); background: rgba(255,255,255,.9); color: #1c1c1e; }
 #reader #anno-bar .pr-stroke.on-dark { background: #6c6c70; }
 #anno-bar .pr-stroke.on-dark { background: #6c6c70; }
 #anno-bar .tools.more { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); }
